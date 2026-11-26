@@ -95,6 +95,22 @@ being seen to accept such a file:
 - control records, if imported, have bytes 3, 4 and 7 and the high nibble of byte 2 zero.
   No real control record has been seen, so this is a guess.
 
+### Loading a written pattern onto the unit
+
+The unit keeps the current project's patterns in memory, so a file written into the
+current project's `PTN/` is not heard until the project is loaded again. Verified on a
+scratch slot (fw 5.52):
+- **Switching away and back loads new files.** With another project current, a byte-for-byte
+  copy of `PTN00001.BIN` written as `PTN00013.BIN` played on the unit as A13, sounding the
+  same as A1, after selecting the project again.
+- **Switching keeps edits made on the unit.** A pad level changed on the unit and not saved
+  (A5 level 26) was still 26 after switching to another project and back, and the project's
+  `PADCONF.BIN` read 26 while the other project was current. Reloading the *current*
+  project (`B1` with its own number) is different: it drops such edits.
+
+So the editor saves a pattern by selecting another project, writing the file, and
+selecting the original project again. Playback on the unit stops during the switch.
+
 ## `PTN/PATTERNCHAIN_00.CHN`
 
 XML, not parsed by the app **[C]**. Observed content **[F]**:
