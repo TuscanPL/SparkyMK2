@@ -521,6 +521,8 @@ pub async fn pattern_detail(state: State<'_, AppState>, slot: u16) -> CmdResult<
                     length,
                 }),
                 Event::Control { .. } => control_events += 1,
+                // Erased notes and markers: skipped on playback, so not shown.
+                Event::NoOp { .. } => {}
             }
         }
         let mut pads_used: Vec<u16> = notes.iter().map(|n| n.pad).collect();
