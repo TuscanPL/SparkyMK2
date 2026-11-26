@@ -1,0 +1,501 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
+import Icon from "./Icon.vue";
+import PatternCanvas from "./PatternCanvas.vue";
+import { BANK_LETTERS, padLabel } from "../format";
+import {
+  MAX_BARS,
+  MIN_BARS,
+  PPQ,
+  TIME_SIGNATURES,
+  addNotes,
+  addRow,
+  barCount,
+  fromPadIndex,
+  padIndex,
+  removeNotes,
+  removeRow,
+  setBeatsPerBar,
+  setLength,
+  ticksPerBar,
+  updateNotes,
+  type NoteFields,
+  type PatternDoc,
+  type PatternModel,
+} from "../pattern/model";
+import { createTransport, type NoteSink } from "../pattern/transport";
+import { clipboard, savePattern } from "../pattern/session";
+import { store } from "../store";
+
+const props = defineProps<{ model: PatternModel }>();
+
+/** Step-grid resolutions, in ticks; the same value is the roll's snap. */
+const GRIDS = [
+  { ticks: 240, label: "1/8" },
+  { ticks: 160, label: "1/8T" },
+  { ticks: 120, label: "1/16" },
+  { ticks: 80, label: "1/16T" },
+  { ticks: 60, label: "1/32" },
+];
+
+/** Editor settings, kept while the app runs so every pattern opens the same way. */
+const view = editorView;
+
+const doc = computed(() => props.model.doc);
+const selection = shallowRef<Set<number>>(new Set());
+const canvas = ref<InstanceType<typeof PatternCanvas> | null>(null);
+const root = ref<HTMLDivElement | null>(null);
+
+// Ids of deleted notes leave the selection, so counts and copies stay right.
+watch(doc, (d) => {
+  const s = selection.value;
+  if (!s.size) return;
+  const live = new Set(d.notes.map((n) => n.id));
+  const kept = new Set([...s].filter((id) => live.has(id)));
+  if (kept.size !== s.size) selection.value = kept;
+});
+
+const commit = (next: PatternDoc) => props.model.commit(next);
+const select = (ids: Set<number>) => (selection.value = ids);
+
+// ---- Transport ----
+
+const transport = createTransport(() => props.model.doc, props.model.bankTempo > 0 ? props.model.bankTempo / 100 : 120);
+const tempoText = ref(transport.state.bpm.toFixed(1));
+
+/** Rows sounding right now, with a count each, since notes on one pad overlap. */
+const sounding = reactive(new Map<number, number>());
+const lit = computed(() => new Set(sounding.keys()));
+let timers: number[] = [];
+
+/** Lights the row of each note as it plays. MIDI output to the unit joins it later. */
+const lightSink: NoteSink = {
+  onNote(pad, bank, _velocity, at, lengthMs) {
+    const row = bank * 16 + pad;
+    const on = window.setTimeout(() => {
+      sounding.set(row, (sounding.get(row) ?? 0) + 1);
+      const off = window.setTimeout(() => {
+        const left = (sounding.get(row) ?? 1) - 1;
+        if (left > 0) sounding.set(row, left);
+        else sounding.delete(row);
+      }, Math.min(400, Math.max(60, lengthMs)));
+      timers.push(off);
+    }, Math.max(0, at - performance.now()));
+    timers.push(on);
+    if (timers.length > 512) timers = timers.slice(-256);
+  },
+  allNotesOff() {
+    timers.forEach((t) => window.clearTimeout(t));
+    timers = [];
+    sounding.clear();
+  },
+};
+transport.setSink(lightSink);
+
+function audition(row: number) {
+  const { pad, bank } = fromPadIndex(row);
+  lightSink.onNote(pad, bank, view.velocity, performance.now(), 150);
+}
+
+function setTempo() {
+  const v = Number(tempoText.value.replace(",", "."));
+  if (Number.isFinite(v) && v >= 20 && v <= 300) transport.setBpm(Math.round(v * 10) / 10);
+  tempoText.value = transport.state.bpm.toFixed(1);
+}
+
+/** The playhead as bar.beat.tick, updated every frame while playing. */
+const shownTick = ref(0);
+let clockFrame = 0;
+function runClock() {
+  shownTick.value = transport.position();
+  clockFrame = transport.state.playing ? requestAnimationFrame(runClock) : 0;
+}
+watch(
+  () => [transport.state.playing, transport.state.cue],
+  () => {
+    cancelAnimationFrame(clockFrame);
+    runClock();
+  },
+  { immediate: true },
+);
+const positionText = computed(() => {
+  const t = Math.floor(shownTick.value);
+  const tpb = ticksPerBar(doc.value);
+  const bar = Math.floor(t / tpb) + 1;
+  const beat = Math.floor((t % tpb) / PPQ) + 1;
+  const tick = t % PPQ;
+  return `${bar}.${beat}.${String(tick).padStart(3, "0")}`;
+});
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(clockFrame);
+  transport.dispose();
+  lightSink.allNotesOff?.();
+});
+
+function seek(tick: number) {
+  transport.seek(tick);
+}
+
+// ---- Length and time signature ----
+
+const bars = computed(() => barCount(doc.value));
+const barOptions = computed(() => {
+  const list: number[] = Array.from({ length: MAX_BARS - MIN_BARS + 1 }, (_, i) => MIN_BARS + i);
+  if (!Number.isInteger(bars.value)) list.push(bars.value);
+  return list.sort((a, b) => a - b);
+});
+const barText = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(2));
+
+function setBars(value: string) {
+  commit(setLength(doc.value, Number(value) * ticksPerBar(doc.value)));
+}
+
+function setTime(value: string) {
+  commit(setBeatsPerBar(doc.value, Number(value)));
+}
+
+// ---- Rows ----
+
+const freePads = computed(() => {
+  const used = new Set(doc.value.rows);
+  return BANK_LETTERS.map((letter, bank) => ({
+    letter,
+    pads: Array.from({ length: 16 }, (_, i) => bank * 16 + i).filter((p) => !used.has(p)),
+  })).filter((g) => g.pads.length);
+});
+const padOption = (p: number) => {
+  const name = store.pads[p]?.name;
+  return name ? `${padLabel(p)}  ${name}` : padLabel(p);
+};
+const addPad = ref("");
+watch(addPad, (v) => {
+  if (v === "") return;
+  commit(addRow(doc.value, Number(v)));
+  addPad.value = "";
+});
+
+// ---- Editing selection ----
+
+const selectedNotes = () => doc.value.notes.filter((n) => selection.value.has(n.id));
+
+function deleteSelected() {
+  if (selection.value.size) commit(removeNotes(doc.value, selection.value));
+}
+
+function copy() {
+  const notes = selectedNotes();
+  if (!notes.length) return;
+  const start = Math.floor(Math.min(...notes.map((n) => n.tick)) / view.grid) * view.grid;
+  const end = Math.max(...notes.map((n) => n.tick + n.length));
+  clipboard.notes = notes.map(({ pad, bank, tick, length, velocity }) => ({ pad, bank, tick: tick - start, length, velocity }));
+  // A whole number of grid steps, so pasting again and again stays on the grid.
+  clipboard.span = Math.max(view.grid, Math.ceil((end - start) / view.grid) * view.grid);
+}
+
+/** Paste at the cue (the playhead when stopped); the cue moves past what was pasted. */
+function paste(at = transport.state.cue) {
+  if (!clipboard.notes.length) return;
+  const fields: NoteFields[] = clipboard.notes.map((n) => ({ ...n, tick: n.tick + at }));
+  const { doc: next, ids } = addNotes(doc.value, fields);
+  commit(next);
+  select(new Set(ids));
+  if (!transport.state.playing) transport.seek(Math.min(at + clipboard.span, doc.value.lengthTicks - 1));
+  canvas.value?.reveal(at);
+}
+
+/** Copies of the selection, straight after it. */
+function duplicate() {
+  const notes = selectedNotes();
+  if (!notes.length) return;
+  copy();
+  const start = Math.floor(Math.min(...notes.map((n) => n.tick)) / view.grid) * view.grid;
+  paste(start + clipboard.span);
+}
+
+/** Move the selection by `ticks` and `rowsBy` rows, if it all fits. */
+function nudge(ticks: number, rowsBy: number) {
+  const notes = selectedNotes();
+  if (!notes.length) return;
+  const rows = doc.value.rows;
+  const changes = new Map<number, Partial<NoteFields>>();
+  for (const n of notes) {
+    const tick = n.tick + ticks;
+    const r = rows.indexOf(padIndex(n)) + rowsBy;
+    if (tick < 0 || tick >= doc.value.lengthTicks || r < 0 || r >= rows.length) return;
+    changes.set(n.id, { tick, ...fromPadIndex(rows[r]) });
+  }
+  commit(updateNotes(doc.value, changes));
+}
+
+const isField = (t: EventTarget | null) => t instanceof HTMLElement && ["INPUT", "SELECT", "TEXTAREA"].includes(t.tagName);
+
+/** Keys reach the editor after a click anywhere in it except a field. */
+function takeFocus(e: PointerEvent) {
+  if (!isField(e.target)) root.value?.focus({ preventScroll: true });
+}
+
+function onKey(e: KeyboardEvent) {
+  if (isField(e.target)) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  let handled = true;
+  if (key === " ") transport.toggle();
+  else if (mod && key === "z" && !e.shiftKey) props.model.undo();
+  else if (mod && (key === "y" || (key === "z" && e.shiftKey))) props.model.redo();
+  else if (mod && key === "a") select(new Set(doc.value.notes.map((n) => n.id)));
+  else if (mod && key === "c") copy();
+  else if (mod && key === "x") {
+    copy();
+    deleteSelected();
+  } else if (mod && key === "v") paste();
+  else if (mod && key === "d") duplicate();
+  else if (mod && key === "s") {
+    if (props.model.dirty) save();
+  }
+  else if (key === "delete" || key === "backspace") deleteSelected();
+  else if (key === "escape") select(new Set());
+  else if (key === "home") transport.seek(0);
+  else if (key === "arrowleft" || key === "arrowright") {
+    const step = (e.shiftKey ? ticksPerBar(doc.value) : view.grid) * (key === "arrowleft" ? -1 : 1);
+    if (selection.value.size) nudge(step, 0);
+    else {
+      transport.seek(Math.max(0, transport.state.cue + step));
+      canvas.value?.reveal(transport.state.cue);
+    }
+  } else if ((key === "arrowup" || key === "arrowdown") && selection.value.size) nudge(0, key === "arrowup" ? -1 : 1);
+  else handled = false;
+  if (handled) e.preventDefault();
+}
+
+async function save() {
+  await savePattern(props.model);
+}
+
+const noteCount = computed(() => doc.value.notes.length);
+</script>
+
+<script lang="ts">
+/** Shared by every editor instance, and kept while the app runs. */
+const editorView = reactive({
+  mode: "grid" as "grid" | "roll",
+  grid: 120,
+  snap: true,
+  velocity: 127,
+});
+</script>
+
+<template>
+  <div ref="root" class="editor" tabindex="0" @keydown="onKey" @pointerdown="takeFocus">
+    <div class="toolbar">
+      <div class="segmented">
+        <button :class="{ on: view.mode === 'grid' }" title="Click steps on and off" @click="view.mode = 'grid'">Step grid</button>
+        <button :class="{ on: view.mode === 'roll' }" title="Move, stretch and select notes" @click="view.mode = 'roll'">Piano roll</button>
+      </div>
+
+      <label class="field">
+        <span class="label">{{ view.mode === "grid" ? "Steps" : "Grid" }}</span>
+        <select v-model.number="view.grid">
+          <option v-for="g in GRIDS" :key="g.ticks" :value="g.ticks">{{ g.label }}</option>
+        </select>
+      </label>
+
+      <label v-if="view.mode === 'roll'" class="field" title="Hold Alt while dragging to place freely">
+        <span class="label">Snap</span>
+        <span class="switch"><input v-model="view.snap" type="checkbox" /><span /></span>
+      </label>
+
+      <label class="field" title="Velocity of notes you add (1–127)">
+        <span class="label">Velocity</span>
+        <input
+          class="num mono"
+          :value="view.velocity"
+          @change="view.velocity = Math.min(127, Math.max(1, Math.round(Number(($event.target as HTMLInputElement).value)) || view.velocity)); ($event.target as HTMLInputElement).value = String(view.velocity)"
+          @keydown.enter="($event.target as HTMLInputElement).blur()"
+        />
+      </label>
+
+      <div class="group">
+        <button class="ghost icon" title="Zoom out (Ctrl + wheel)" @click="canvas?.zoomBy(1 / 1.5)"><Icon name="minus" :size="14" /></button>
+        <button class="ghost icon" title="Zoom in (Ctrl + wheel)" @click="canvas?.zoomBy(1.5)"><Icon name="plus" :size="14" /></button>
+        <button class="ghost" :disabled="!canvas?.zoomed" title="Show the whole pattern" @click="canvas?.fit()">Fit</button>
+      </div>
+
+      <div class="group">
+        <button class="ghost icon" :disabled="!model.canUndo" title="Undo (Ctrl+Z)" @click="model.undo()"><Icon name="undo" :size="15" /></button>
+        <button class="ghost icon" :disabled="!model.canRedo" title="Redo (Ctrl+Shift+Z)" @click="model.redo()"><Icon name="redo" :size="15" /></button>
+      </div>
+
+      <div class="spacer" />
+
+      <button class="ghost" :disabled="!model.dirty || model.isNew" title="Back to the pattern as last read or saved" @click="model.revert()">Revert</button>
+      <button class="primary" :disabled="!model.dirty" title="Save the pattern (Ctrl+S)" @click="save">Save</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="group">
+        <button :class="{ playing: transport.state.playing }" :title="transport.state.playing ? 'Stop (Space)' : 'Play (Space)'" @click="transport.toggle()">
+          <Icon :name="transport.state.playing ? 'stop' : 'play'" :size="14" />
+          {{ transport.state.playing ? "Stop" : "Play" }}
+        </button>
+        <button class="icon" :class="{ on: transport.state.loop }" title="Loop" @click="transport.setLoop(!transport.state.loop)">
+          <Icon name="loop" :size="15" />
+        </button>
+        <span class="position mono" title="Bar . beat . tick">{{ positionText }}</span>
+      </div>
+
+      <label class="field" title="Tempo for the playhead here; the bank tempo on the unit is unchanged">
+        <span class="label">Tempo</span>
+        <input v-model="tempoText" class="num mono" @change="setTempo" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+      </label>
+
+      <label class="field">
+        <span class="label">Bars</span>
+        <select :value="bars" @change="setBars(($event.target as HTMLSelectElement).value)">
+          <option v-for="b in barOptions" :key="b" :value="b">{{ barText(b) }}</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="label">Time</span>
+        <select :value="doc.beatsPerBar" @change="setTime(($event.target as HTMLSelectElement).value)">
+          <option v-for="t in TIME_SIGNATURES" :key="t" :value="t">{{ t }}/4</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="label">Add pad</span>
+        <select v-model="addPad" :disabled="!freePads.length">
+          <option value="">Choose…</option>
+          <optgroup v-for="g in freePads" :key="g.letter" :label="`Bank ${g.letter}`">
+            <option v-for="p in g.pads" :key="p" :value="String(p)">{{ padOption(p) }}</option>
+          </optgroup>
+        </select>
+      </label>
+
+      <div class="spacer" />
+      <span class="muted count">
+        {{ noteCount }} {{ noteCount === 1 ? "note" : "notes" }}<template v-if="selection.size">, {{ selection.size }} selected</template>
+      </span>
+    </div>
+
+    <PatternCanvas
+      ref="canvas"
+      :doc="doc"
+      :mode="view.mode"
+      :grid="view.grid"
+      :snap="view.snap"
+      :selection="selection"
+      :velocity="view.velocity"
+      :playing="transport.state.playing"
+      :cue="transport.state.cue"
+      :position="transport.position"
+      :lit="lit"
+      @commit="commit"
+      @select="select"
+      @seek="seek"
+      @audition="audition"
+      @remove-row="(row) => commit(removeRow(doc, row))"
+    />
+
+    <p v-if="!doc.rows.length" class="muted hint">No pads yet. Choose one under Add pad to start a row.</p>
+    <p v-else class="muted hint">
+      <template v-if="view.mode === 'grid'">Click or drag across steps to turn them on and off.</template>
+      <template v-else>
+        Double-click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
+        select. Right-click or Delete removes.
+      </template>
+      Drag the velocity bars up and down. Click the ruler to move the playhead.
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  outline: none;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--line-strong);
+}
+
+.segmented button.on {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+button.icon {
+  padding: 6px 7px;
+}
+
+button.on:not(.segmented button) {
+  color: var(--teal);
+  border-color: rgba(69, 212, 184, 0.45);
+  background: var(--teal-soft);
+}
+
+button.playing {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.num {
+  width: 58px;
+  text-align: right;
+}
+
+.position {
+  min-width: 86px;
+  padding-left: 8px;
+  color: var(--text);
+}
+
+.count {
+  font-size: 12px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+}
+</style>
