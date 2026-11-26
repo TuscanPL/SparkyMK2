@@ -29,6 +29,8 @@ pub enum FormatError {
     UnsupportedPadconf(u8),
     #[error("invalid pattern file: {0}")]
     BadPattern(&'static str),
+    #[error("invalid MIDI file: {0}")]
+    BadMidi(&'static str),
     #[error("invalid display image: {0}")]
     BadPicture(&'static str),
     #[error("no audio track found")]

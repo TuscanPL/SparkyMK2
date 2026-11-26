@@ -3,7 +3,10 @@
 Status: **draft**. Sources:
 - **[F]** the 12 pattern files of a project export;
 - **[C]** the official app's pattern code (facts only, see clean-room.md);
-- **[W]** a capture of the app exporting pattern A1 as SMF, MULTIPAD and Bounce (firmware 5.52).
+- **[W]** a capture of the app exporting pattern A1 as SMF, MULTIPAD and Bounce (firmware 5.52);
+- **[B]** the 194 pattern files of a full card backup (2026-09-14, 16 projects). Project 01
+  holds 144 of them and differs from the rest in ways that suggest it was imported rather
+  than recorded on the unit (see "Two kinds of file" below); the other 50 are recordings.
 
 ## `PTN/PTNnnnnn.BIN`
 
@@ -14,36 +17,83 @@ records. The last two records are an end record and a trailer.
 |---|---|
 | 0 | u8 delta: ticks from **this** record to the next one. An event's time is the sum of byte 0 over all earlier records. **[C][F]** |
 | 1 | record type (below) |
-| 2 | low nibble: pad group, 0 = banks A–E, 1 = banks F–J **[C]**. Bit `0x40` also appears on some notes; the app ignores it; meaning unknown **[F]** |
+| 2 | low nibble: pad group, 0 = banks A–E, 1 = banks F–J **[C]**. Bit `0x40` also appears on some notes (61 of 1982 recorded notes, none in project 01); the app ignores it; meaning unknown **[F][B]** |
 | 3 | 0 = plain note. Otherwise a pitched (chromatic) note: bit 7 is a flag and bits 0–6 a value; `0x8D` is most common, probably the original pitch _(?)_. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]** |
-| 4 | note-on velocity (127 in every file seen) **[C][F]** |
-| 5 | note-off velocity (64 in every file seen) **[C][F]** |
+| 4 | note-on velocity, 1–127. 127 on 94 % of recorded notes; project 01 uses the whole range **[C][F][B]** |
+| 5 | note-off velocity. 64 on every recorded note; project 01 also has 0, 46 and 81 **[C][F][B]** |
 | 6–7 | u16 LE gate length in ticks **[C]** |
 
 **Record types (byte 1)** **[C]**:
 
 | Value | Meaning |
 |---|---|
-| `0x2F`–`0x7F` | note on pad `0x2F` + bank-within-group × 16 + (pad − 1); A1 = `0x2F`, E16 = `0x7E`; with group 1, F1 = `0x2F` |
+| `0x2F`–`0x7F` | note on pad `0x2F` + bank-within-group × 16 + (pad − 1); A1 = `0x2F`, E16 = `0x7E`; with group 1, F1 = `0x2F`. `0x7F` (pad 81 of a group) is never written **[B]**; SparkyMK2 keeps it as an unknown record |
 | `0x8C` | end of events; the next record is the trailer |
 | `0x8E` | control change: byte 2 = MIDI channel, byte 5 = controller, byte 6 = value |
 | other ≥ `0x80` | no event; only advances time |
 
-- **Resolution:** 480 ticks per quarter note **[C]**. Every file in the export totals 7680
-  ticks, i.e. 4 bars of 4/4 **[F]**.
-- **Time filler:** records `FF 80 00 00 00 00 00 00` pad gaps longer than 255 ticks **[F]**.
-- **Unexplained no-op records** **[F]**, both ignored by the app:
-  - `xx 80 00 8D 7F 40 77 00`, which carries note data.
-  - `xx 80 00 00 00 00 00 FF`, which appears once per file.
+- **Resolution:** 480 ticks per quarter note **[C]**. The end tick is the trailer's bar
+  count × beats × 480 on 191 of 194 files; three edited recordings end a little later
+  (4 bars ending at 7909, 8 bars at 15555) **[F][B]**.
+- **First record** is always on tick 0. A pattern whose first note is later starts with a
+  filler (seen: `08 80 00 00 00 00 00 00` before a note on tick 8) **[B]**.
+- **Time filler:** records `xx 80 00 00 00 00 00 00` pad gaps longer than 255 ticks **[F]**.
+  On a fresh layout they are greedy: the record before the gap gets delta 255, each
+  filler 255, the last one the remainder. 165 of 194 files are laid out exactly so **[B]**.
+  The rest carry the layout of earlier takes: fillers stay where they were when a marker
+  is inserted into a gap (it splits a filler's delta) or a note is erased, so filler
+  positions cannot be derived from the events and a byte-exact writer must keep them.
+  No filler has delta 0, and a filler on the same tick as an event always comes after it.
+- **Unexplained no-op records** **[F][B]**, all ignored by the app:
+  - Erased notes, probably: type `0x80` with the note's bytes 3–7 still in place, byte 2
+    cleared, e.g. `xx 80 00 8D 7F 40 77 00`. 218 in recordings, none in project 01; 86 of
+    them duplicate a real note on the same tick (an overdubbed pass?).
+  - `xx 80 00 00 00 00 00 FF` ("marker"): 0 to 5 per recording (46 of 50 have one), none
+    in project 01. Meaning unknown; inserted after the filler layout was made.
+  - No control (`0x8E`) record appears in any file.
+- **Same-tick order** follows no pad order (both ascending and descending occur) **[B]**.
+- **Gates** are 1 to 30720 ticks and never run past the end tick **[B]**.
 
 **Trailer** (8 bytes after the `0x8C` record):
 
 | Byte | Content |
 |---|---|
-| 0 | 4 in every file; probably the length in bars _(?)_ |
-| 4 | time signature: 0 = 4/4, 1 = 1/4, 2 = 2/4, 3 = 3/4, 4 = 5/4, 5 = 6/4, 6 = 7/4; 7 or more is treated as 4/4 **[C]** |
-| 5, 6 | `80`, `04` in every file; unused by the app |
-| 7 | must be non-zero or the app refuses the file; 1 in every file **[C]** |
+| 0 | length in bars: 1, 2, 4, 8 and 16 seen; agrees with the end tick (above) **[F][B]** |
+| 1–3 | 0 in every file **[B]** |
+| 4 | time signature: 0 = 4/4, 1 = 1/4, 2 = 2/4, 3 = 3/4, 4 = 5/4, 5 = 6/4, 6 = 7/4; 7 or more is treated as 4/4 **[C]**. Only 0 seen **[B]** |
+| 5, 6 | `80 <bars>` in every recording, `00 01` in every file of project 01; unused by the app **[C][B]** |
+| 7 | must be non-zero or the app refuses the file; 1 in every file **[C][B]** |
+
+The end record is `00 8C 00 00 00 00 00 00` in every file, and nothing follows the trailer
+**[B]**. The maximum bar count is not known: the byte allows 255, the longest file seen
+has 16 bars, and neither the app code nor a capture shows a limit.
+
+**Two kinds of file [B].** The 50 recordings (projects 03–16) and the 144 files of
+project 01 differ: project 01 has no pitched notes, no `0x40` flags, no no-op records, no
+markers, all-greedy fillers, unquantised velocities, MIDI-style off velocities (0, 46, 81)
+and trailer bytes `00 01`. That looks like a MIDI import by some tool, but which tool wrote
+it is not known. The unit plays both.
+
+### Writing patterns (SparkyMK2)
+
+`Pattern::parse` keeps every byte: unknown note and control bytes, no-op records (as
+`Event::NoOp`), filler positions, trailer, end record and anything after the trailer, so
+`to_bytes` reproduces all 194 backup files byte for byte. `Pattern::with_notes` applies
+an editor's note list onto a parsed pattern without losing what the editor does not show.
+
+A pattern built from scratch (`Pattern::new`, `add_note`, SMF import) is written as a
+recording on the unit looks. These are assumptions taken from **[B]**, not from the unit
+being seen to accept such a file:
+- trailer `bars 00 00 00 ts 80 bars 01`, the recordings' form (project 01's `00 01` would
+  likely work too);
+- end tick = bars × beats × 480;
+- notes: off velocity 64, no `0x40` flag, byte 3 = 0 unless a pitch is given; gate cut at
+  the pattern end; same-tick notes in the order given;
+- greedy fillers, a leading filler when nothing is on tick 0, no markers or no-op records,
+  zero end record. An empty pattern is all fillers (never seen; the unit may delete the
+  file instead);
+- control records, if imported, have bytes 3, 4 and 7 and the high nibble of byte 2 zero.
+  No real control record has been seen, so this is a guess.
 
 ## `PTN/PATTERNCHAIN_00.CHN`
 
@@ -83,6 +133,26 @@ converts it locally **[W][C]**.
   - The note number itself is not transposed.
 - **Control change record:** `Bn controller value` at t.
 - Events on the same tick keep file order.
+
+## Import from SMF (SparkyMK2, host side)
+
+`smf::to_pattern` inverts the export above; pattern → SMF → pattern gives back every note
+(tick, pad, pitch, velocities, gate) of all 194 backup files, and the bars and time
+signature.
+- Format 0 or 1 (tracks merged), any PPQ division, rescaled to 480 with rounding. SMPTE
+  division and format 2 are refused.
+- Channels 1–10 → banks A–J, note 36 + T[pad − 1] → pad; other notes are counted and
+  skipped.
+- A polyphonic aftertouch on a note-on's tick sets its pitch byte: v ≥ 64 → `0x80 | (v − 64)`,
+  else v. This inverts every pitch value seen (all have a low part below 64).
+- A note-on with velocity 0 is a note-off with velocity 64. A note-off closes the oldest
+  open note on its key; notes still open are closed at the end.
+- Time signature n/2^d becomes n × 4 / 2^d beats if that is a whole number 1–7 (6/8 → 3/4),
+  else the caller must choose. Bars = whole bars up to the end of track, unless given.
+- The first tempo becomes the bank tempo (BPM × 100, rounded); the pattern file has none.
+  Later tempo changes are counted and ignored: positions stay in beats.
+- Notes starting at or after the end are dropped, gates cut at the end; both counted.
+- Control changes are imported only on request.
 
 ## MULTIPAD and Bounce (device renders)
 
