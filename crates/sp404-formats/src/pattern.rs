@@ -412,6 +412,74 @@ impl Pattern {
         })
     }
 
+    /// This pattern resized to `bars` bars of `beats_per_bar`/4.
+    ///
+    /// When the shape is already that, the pattern comes back unchanged, so an odd file
+    /// whose end tick is not a whole number of bars is still rewritten byte for byte.
+    /// Otherwise the end moves to the new length, events from there on are dropped,
+    /// gates are cut at the new end, and the trailer gets the new bars and time signature
+    /// (bytes 5–6 too, when they hold the unit's `80 <bars>`). A file without a trailer
+    /// can change its length but not its time signature.
+    pub fn with_shape(&self, bars: u8, beats_per_bar: u8) -> Result<Pattern, FormatError> {
+        let code = time_signature_code(beats_per_bar)
+            .ok_or(FormatError::BadPattern("time signature must be 1/4 to 7/4"))?;
+        if bars == 0 {
+            return Err(FormatError::BadPattern("a pattern needs at least one bar"));
+        }
+        let length = u32::from(bars) * u32::from(beats_per_bar) * u32::from(PPQ);
+        let same_signature = self.beats_per_bar().unwrap_or(4) == beats_per_bar;
+        if length == self.length && same_signature {
+            return Ok(self.clone());
+        }
+        let trailer = match self.trailer {
+            Some(mut t) => {
+                t.bars = bars;
+                t.time_signature = code;
+                if t.bytes_5_6[0] == 0x80 {
+                    t.bytes_5_6[1] = bars;
+                }
+                Some(t)
+            }
+            None if same_signature => None,
+            None => {
+                return Err(FormatError::BadPattern(
+                    "this file has no trailer to hold a time signature",
+                ));
+            }
+        };
+        let events = self
+            .events
+            .iter()
+            .filter(|e| e.tick() < length)
+            .map(|&e| match e {
+                Event::Note {
+                    tick,
+                    length: gate,
+                    pad,
+                    pitch,
+                    velocity,
+                    off_velocity,
+                    flags,
+                } => Event::Note {
+                    tick,
+                    pad,
+                    pitch,
+                    velocity,
+                    off_velocity,
+                    length: gate.min(u16::try_from(length - tick).unwrap_or(u16::MAX)),
+                    flags,
+                },
+                other => other,
+            })
+            .collect();
+        Ok(Pattern {
+            events,
+            length,
+            trailer,
+            ..self.clone()
+        })
+    }
+
     /// The checks [`Pattern::add_note`] makes; returns the gate cut at the pattern end.
     fn checked_gate(&self, tick: u32, length: u16, velocity: u8) -> Result<u16, FormatError> {
         if tick >= self.length {
@@ -881,5 +949,44 @@ mod tests {
         assert!(p.with_notes(&twice).is_err());
         let late = NoteEdit { tick: 128, ..e[3] };
         assert!(p.with_notes(&[late]).is_err());
+    }
+
+    #[test]
+    fn reshaping_moves_the_end_and_the_trailer() {
+        let mut p = Pattern::new(2, 4).unwrap();
+        p.add_note(NewNote::new(pad("A1"), 0, 3000, 100)).unwrap();
+        p.add_note(NewNote::new(pad("A2"), 2000, 120, 100)).unwrap();
+
+        // Same shape: untouched, so odd files keep their exact bytes.
+        assert_eq!(p.with_shape(2, 4).unwrap(), p);
+
+        let short = p.with_shape(1, 4).unwrap();
+        assert_eq!(short.length, 1920);
+        let t = short.trailer.unwrap();
+        assert_eq!((t.bars, t.bytes_5_6, t.beats_per_bar()), (1, [0x80, 1], 4));
+        // A2 started after the new end; A1's gate is cut at it.
+        assert_eq!(short.notes().count(), 1);
+        assert!(matches!(short.events[0], Event::Note { length: 1920, .. }));
+        let bytes = short.to_bytes().unwrap();
+        let back = Pattern::parse(&bytes).unwrap();
+        assert_eq!((back.length, back.trailer), (1920, short.trailer));
+        assert_eq!(back.to_bytes().unwrap(), bytes);
+
+        let waltz = p.with_shape(3, 3).unwrap();
+        assert_eq!(waltz.length, 4320);
+        assert_eq!(waltz.beats_per_bar(), Some(3));
+        assert_eq!(waltz.notes().count(), 2);
+
+        // An imported-style trailer keeps its `00 01` bytes.
+        let mut imported = p.clone();
+        imported.trailer.as_mut().unwrap().bytes_5_6 = [0x00, 0x01];
+        assert_eq!(imported.with_shape(4, 4).unwrap().trailer.unwrap().bytes_5_6, [0x00, 0x01]);
+
+        let mut bare = p.clone();
+        bare.trailer = None;
+        assert_eq!(bare.with_shape(1, 4).unwrap().length, 1920);
+        assert!(bare.with_shape(2, 3).is_err());
+        assert!(p.with_shape(0, 4).is_err());
+        assert!(p.with_shape(2, 8).is_err());
     }
 }

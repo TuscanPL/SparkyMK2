@@ -134,6 +134,7 @@ pub fn run() {
             edit::set_global_param,
             edit::rename_project,
             edit::clear_project,
+            edit::pattern_save,
             screens::screens,
             screens::set_screen,
             screens::restore_screen,

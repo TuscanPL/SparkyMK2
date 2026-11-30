@@ -24,7 +24,7 @@ import {
   type PatternModel,
 } from "../pattern/model";
 import { createTransport, type NoteSink } from "../pattern/transport";
-import { clipboard, savePattern } from "../pattern/session";
+import { clipboard, savePattern, saving } from "../pattern/session";
 import { store } from "../store";
 
 const props = defineProps<{ model: PatternModel }>();
@@ -329,7 +329,14 @@ const editorView = reactive({
       <div class="spacer" />
 
       <button class="ghost" :disabled="!model.dirty || model.isNew" title="Back to the pattern as last read or saved" @click="model.revert()">Revert</button>
-      <button class="primary" :disabled="!model.dirty" title="Save the pattern (Ctrl+S)" @click="save">Save</button>
+      <button
+        class="primary"
+        :disabled="!model.dirty || saving"
+        title="Save the pattern to the SP-404MKII (Ctrl+S). The unit switches to another project and back to load it."
+        @click="save"
+      >
+        {{ saving ? "Saving…" : "Save" }}
+      </button>
     </div>
 
     <div class="toolbar">
@@ -402,7 +409,7 @@ const editorView = reactive({
     <p v-else class="muted hint">
       <template v-if="view.mode === 'grid'">Click or drag across steps to turn them on and off.</template>
       <template v-else>
-        Double-click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
+        Click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
         select. Right-click or Delete removes.
       </template>
       Drag the velocity bars up and down. Click the ruler to move the playhead.

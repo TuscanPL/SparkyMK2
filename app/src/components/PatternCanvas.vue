@@ -118,7 +118,7 @@ let drag: Drag | null = null;
 const preview = shallowRef<PatternDoc | null>(null);
 const shown = () => preview.value ?? props.doc;
 const cursor = ref("");
-/** Length of the last note placed or resized, for the next double-click add. */
+/** Length of the last note placed or resized, for the next note added by a click. */
 let lastLength = 0;
 
 const snapOn = (e: { altKey: boolean }) => props.snap && !e.altKey;
@@ -335,6 +335,9 @@ function onPointerUp(e: PointerEvent) {
       }
       emit("commit", p);
     }
+  } else if (d?.kind === "marquee") {
+    // A click that did not drag adds a note; Shift-click keeps the selection as it was.
+    if (!e.shiftKey && Math.hypot(d.x1 - d.x0, d.y1 - d.y0) < 3) addAt(d.x0, d.y0, e);
   } else if (p && d && "base" in d && p !== d.base) {
     emit("commit", p);
   }
@@ -353,17 +356,10 @@ function hover(x: number, y: number) {
   }
 }
 
-/** Double-click in the roll: add a note on empty space, delete the one under the pointer. */
-function onDoubleClick(e: MouseEvent) {
-  if (props.mode !== "roll") return;
-  const { x, y } = local(e);
+/** Add a note where an empty spot of the roll was clicked, and select it. */
+function addAt(x: number, y: number, e: { altKey: boolean }) {
   const r = rowAt(y);
   if (r < 0) return;
-  const hit = noteAt(x, y);
-  if (hit) {
-    emit("commit", removeNotes(props.doc, [hit.id]));
-    return;
-  }
   const raw = tickOf(x);
   const tick = snapOn(e) ? Math.floor(raw / props.grid) * props.grid : Math.round(raw);
   if (tick < 0 || tick >= props.doc.lengthTicks) return;
@@ -734,7 +730,6 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @pointercancel="onPointerUp"
-        @dblclick="onDoubleClick"
         @contextmenu="onContextMenu"
         @wheel="onWheel"
       />

@@ -3,10 +3,11 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sp404_device::{Device, screens};
 use sp404_dsp::TempoRange;
-use sp404_formats::{Sample, audio, smp};
+use sp404_formats::pattern::{NoteEdit, PPQ};
+use sp404_formats::{Pattern, Sample, audio, smp};
 use sp404_proto::PadIndex;
 use sp404_proto::control::{InitScope, MoveMode, PadOp};
 use sp404_proto::params::{self, Scope, Target};
@@ -610,6 +611,111 @@ pub async fn clear_project(
             }
         }
         read_status(dev)
+    })
+    .await
+}
+
+/// A note as the pattern editor sends it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatternNoteIn {
+    tick: u32,
+    /// Pad index, 0–159.
+    pad: u16,
+    velocity: u8,
+    length: u16,
+}
+
+/// The project the unit is switched to while a pattern file is written: any other
+/// project works, since only the switch back makes the unit read the new file.
+fn stand_in(project: u8) -> u8 {
+    if project == 0 { 1 } else { project - 1 }
+}
+
+/// Write a pattern from the editor to `slot` of `project` (1-based), which must be the
+/// current project, and make the unit load it.
+///
+/// An existing file is rewritten with [`Pattern::with_shape`] and [`Pattern::with_notes`],
+/// so whatever the editor does not show (controls, markers, pitches, off velocities)
+/// stays. The unit only reads pattern files when a project is selected, and reselecting
+/// the current project drops edits made on the unit that were not saved, so the file is
+/// written while another project is current and the unit then switches back, which keeps
+/// them (docs/re/04-patterns.md, "Loading a written pattern onto the unit").
+#[tauri::command]
+pub async fn pattern_save(
+    state: State<'_, AppState>,
+    project: u8,
+    slot: u16,
+    length_ticks: u32,
+    beats_per_bar: u8,
+    notes: Vec<PatternNoteIn>,
+) -> CmdResult<()> {
+    with_device(&state, move |dev| {
+        let slot = pad_index(slot)?;
+        let current = dev.current_project()?;
+        if current + 1 != project {
+            return Err(format!(
+                "the pattern belongs to project {project}, but project {} is current now",
+                current + 1
+            )
+            .into());
+        }
+        let bar = u32::from(beats_per_bar) * u32::from(PPQ);
+        let bars = (bar > 0 && length_ticks % bar == 0)
+            .then(|| u8::try_from(length_ticks / bar).ok())
+            .flatten()
+            .filter(|&b| b > 0)
+            .ok_or_else(|| format!("{length_ticks} ticks is not 1 to 255 whole bars"))?;
+
+        let folder = format!("ROLAND/SP-404MKII/PROJECT_{project:02}/PTN");
+        let path = format!("{folder}/PTN{:05}.BIN", slot.index() + 1);
+        let old = match dev.stat(&path)? {
+            Some(_) => Some(dev.read_file(&path)?),
+            None => None,
+        };
+        let base = match &old {
+            Some(bytes) => Pattern::parse(bytes)?.with_shape(bars, beats_per_bar)?,
+            None => Pattern::new(bars, beats_per_bar)?,
+        };
+        let edits = notes
+            .iter()
+            .map(|n| {
+                Ok(NoteEdit {
+                    source: None,
+                    tick: n.tick,
+                    pad: pad_index(n.pad)?,
+                    velocity: n.velocity,
+                    length: n.length,
+                })
+            })
+            .collect::<Result<Vec<_>, Failure>>()?;
+        let bytes = base.with_notes(&edits)?.to_bytes()?;
+        if old.as_deref() == Some(bytes.as_slice()) && dev.pattern_exists(slot)? {
+            return Ok(());
+        }
+
+        dev.select_project(stand_in(current))?;
+        let written = (|| -> Result<(), Failure> {
+            if dev.stat(&folder)?.is_none() {
+                dev.mkdir(&folder)?;
+            }
+            dev.write_file(&path, &bytes)?;
+            if dev.read_file(&path)? != bytes {
+                return Err(format!("{path} reads back different from what was written").into());
+            }
+            Ok(())
+        })();
+        // Back to the pattern's project even when the write failed.
+        let back = dev.select_project(current);
+        written?;
+        back?;
+        if !dev.pattern_exists(slot)? {
+            return Err(format!(
+                "pattern {slot} was written, but the SP-404MKII does not list it after reloading"
+            )
+            .into());
+        }
+        Ok(())
     })
     .await
 }

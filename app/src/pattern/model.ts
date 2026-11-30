@@ -178,8 +178,8 @@ export interface PatternModel {
   commit(next: PatternDoc): void;
   undo(): void;
   redo(): void;
-  /** Take the current doc as saved. */
-  markSaved(): void;
+  /** Take `doc` (by default the current one) as saved. */
+  markSaved(doc?: PatternDoc): void;
   /** Back to the doc as loaded or last saved, as one undoable step. */
   revert(): void;
 }
@@ -234,8 +234,8 @@ export function createModel(slot: number, initial: PatternDoc, opts: { bankTempo
       doc.value = next;
       future.value = rest;
     },
-    markSaved() {
-      saved.value = doc.value;
+    markSaved(at?: PatternDoc) {
+      saved.value = at ?? doc.value;
       isNew.value = false;
     },
     revert() {
@@ -246,7 +246,7 @@ export function createModel(slot: number, initial: PatternDoc, opts: { bankTempo
 
 // ---- Serialising ----
 
-/** The plain form of a pattern, for the file writer to come (crates/sp404-formats). */
+/** The plain form of a pattern, as `pattern_save` takes it. */
 export interface SerialisedPattern {
   slot: number;
   ppq: number;

@@ -319,6 +319,9 @@ export const api = {
   previewStop: (pad: number, halt = false) => invoke<void>("preview_stop", { pad, halt }),
   patterns: () => invoke<boolean[]>("patterns"),
   patternDetail: (slot: number) => invoke<PatternDetail>("pattern_detail", { slot }),
+  /** Write a pattern to `slot` of `project` (1-based, must be current) and make the unit load it. */
+  patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>
+    invoke<void>("pattern_save", { project, slot, lengthTicks, beatsPerBar, notes }),
   screens: () => invoke<ScreenImages>("screens"),
   listVolume: (volume: Volume, path: string) => invoke<CardListing>("list_volume", { volume, path }),
   fileSizes: (volume: Volume, paths: string[]) => invoke<(number | null)[]>("file_sizes", { volume, paths }),
