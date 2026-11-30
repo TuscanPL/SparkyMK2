@@ -1,6 +1,6 @@
 // The editor's own play clock. The unit reports no position for notes it is sent over
 // MIDI, so the app keeps time itself: tempo × 480 PPQ from performance.now(). Notes go to
-// a NoteSink; for now nothing sounds, and MIDI output plugs in here later.
+// a NoteSink: the editor lights rows and sends MIDI to the unit (pattern/midi.ts).
 import { reactive } from "vue";
 import { PPQ, type PatternDoc } from "./model";
 

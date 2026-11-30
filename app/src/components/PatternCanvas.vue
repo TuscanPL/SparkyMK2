@@ -711,7 +711,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
         class="row-label"
         :class="{ lit: lit.has(row) }"
         :style="{ height: `${ROW}px` }"
-        :title="`${padLabel(row)} ${sampleName(row)} — click to hear it once MIDI output is in`"
+        :title="`${padLabel(row)} ${sampleName(row)} — click to hear it on the SP-404MKII`"
         @click="emit('audition', row)"
       >
         <span class="pad mono">{{ padLabel(row) }}</span>

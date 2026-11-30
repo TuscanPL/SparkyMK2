@@ -7,6 +7,7 @@ mod export;
 mod files;
 mod library;
 mod logging;
+mod midi;
 mod screens;
 
 use std::sync::{Arc, Mutex};
@@ -97,6 +98,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(midi::MidiOut::default())
         .setup(|app| {
             logging::init(app.handle());
             app.manage(audio::Player::new(app.handle().clone()));
@@ -135,6 +137,8 @@ pub fn run() {
             edit::rename_project,
             edit::clear_project,
             edit::pattern_save,
+            midi::midi_notes,
+            midi::midi_all_off,
             screens::screens,
             screens::set_screen,
             screens::restore_screen,

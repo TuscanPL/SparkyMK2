@@ -320,6 +320,10 @@ export const api = {
   patterns: () => invoke<boolean[]>("patterns"),
   patternDetail: (slot: number) => invoke<PatternDetail>("pattern_detail", { slot }),
   /** Write a pattern to `slot` of `project` (1-based, must be current) and make the unit load it. */
+  /** Play pads on the unit over USB MIDI, each after `delayMs`. */
+  midiNotes: (notes: { pad: number; velocity: number; delayMs: number; lengthMs: number }[]) =>
+    invoke<void>("midi_notes", { notes }),
+  midiAllOff: () => invoke<void>("midi_all_off"),
   patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>
     invoke<void>("pattern_save", { project, slot, lengthTicks, beatsPerBar, notes }),
   screens: () => invoke<ScreenImages>("screens"),

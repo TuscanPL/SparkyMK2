@@ -23,6 +23,7 @@ import {
   type PatternDoc,
   type PatternModel,
 } from "../pattern/model";
+import { createMidiSink, fanOut } from "../pattern/midi";
 import { createTransport, type NoteSink } from "../pattern/transport";
 import { clipboard, savePattern, saving } from "../pattern/session";
 import { store } from "../store";
@@ -68,7 +69,7 @@ const sounding = reactive(new Map<number, number>());
 const lit = computed(() => new Set(sounding.keys()));
 let timers: number[] = [];
 
-/** Lights the row of each note as it plays. MIDI output to the unit joins it later. */
+/** Lights the row of each note as it plays. */
 const lightSink: NoteSink = {
   onNote(pad, bank, _velocity, at, lengthMs) {
     const row = bank * 16 + pad;
@@ -90,11 +91,18 @@ const lightSink: NoteSink = {
     sounding.clear();
   },
 };
-transport.setSink(lightSink);
+const midiSink = createMidiSink(() => view.sound && store.connected);
+const sink = fanOut(lightSink, midiSink);
+transport.setSink(sink);
 
 function audition(row: number) {
   const { pad, bank } = fromPadIndex(row);
-  lightSink.onNote(pad, bank, view.velocity, performance.now(), 150);
+  sink.onNote(pad, bank, view.velocity, performance.now(), 150);
+}
+
+function toggleSound() {
+  view.sound = !view.sound;
+  if (!view.sound) midiSink.allNotesOff?.();
 }
 
 function setTempo() {
@@ -282,6 +290,8 @@ const editorView = reactive({
   grid: 120,
   snap: true,
   velocity: 127,
+  /** Play the notes on the SP-404MKII over USB MIDI while the playhead runs. */
+  sound: true,
 });
 </script>
 
@@ -347,6 +357,14 @@ const editorView = reactive({
         </button>
         <button class="icon" :class="{ on: transport.state.loop }" title="Loop" @click="transport.setLoop(!transport.state.loop)">
           <Icon name="loop" :size="15" />
+        </button>
+        <button
+          class="icon"
+          :class="{ on: view.sound }"
+          :title="view.sound ? 'Playing the pads on the SP-404MKII over USB MIDI (click to mute)' : 'Muted: the playhead runs silently (click to play the pads on the SP-404MKII)'"
+          @click="toggleSound"
+        >
+          <Icon name="headphones" :size="15" />
         </button>
         <span class="position mono" title="Bar . beat . tick">{{ positionText }}</span>
       </div>
