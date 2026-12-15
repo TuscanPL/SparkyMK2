@@ -6,7 +6,8 @@ import { playMs } from "../playRate";
 import { notify } from "../store";
 import type { NoteSink } from "./transport";
 
-export function createMidiSink(enabled: () => boolean): NoteSink {
+/** `route` says which pads play on the unit; the others play here (pattern/keys.ts). */
+export function createMidiSink(enabled: () => boolean, route: (pad: number) => boolean): NoteSink {
   let pending: { pad: number; velocity: number; at: number; lengthMs: number }[] = [];
   /** After a failure, stay quiet until the next stop, so a missing port warns once. */
   let failed = false;
@@ -68,9 +69,9 @@ export function createMidiSink(enabled: () => boolean): NoteSink {
 
   return {
     onNote(pad, bank, velocity, at, lengthMs) {
-      if (!enabled() || failed) return;
-      if (!pending.length) queueMicrotask(flush);
       const index = bank * 16 + pad;
+      if (!enabled() || failed || !route(index)) return;
+      if (!pending.length) queueMicrotask(flush);
       pending.push({ pad: index, velocity, at, lengthMs });
       turn++;
       hits.set(index, [...prune(index, performance.now(), true), at]);

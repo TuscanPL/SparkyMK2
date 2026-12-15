@@ -19,10 +19,16 @@ import {
   setLength,
   ticksPerBar,
   updateNotes,
+  MAX_SEMITONES,
+  isPoly,
+  pitchOf,
+  semitones,
+  unifyPad,
   type NoteFields,
   type PatternDoc,
   type PatternModel,
 } from "../pattern/model";
+import { createKeysSink } from "../pattern/keys";
 import { createMidiSink, fanOut } from "../pattern/midi";
 import { createTransport, type NoteSink } from "../pattern/transport";
 import { clipboard, savePattern, saving } from "../pattern/session";
@@ -58,7 +64,10 @@ watch(doc, (d) => {
   if (kept.size !== s.size) selection.value = kept;
 });
 
-const commit = (next: PatternDoc) => props.model.commit(next);
+/** In the keys, a pad's plain notes become chromatic along with the rest: the unit plays
+ * the two kinds as separate voices. */
+const commit = (next: PatternDoc) =>
+  props.model.commit(view.mode === "keys" && active.value !== null ? unifyPad(next, active.value) : next);
 const select = (ids: Set<number>) => (selection.value = ids);
 
 // ---- Transport ----
@@ -68,13 +77,22 @@ const tempoText = ref(transport.state.bpm.toFixed(1));
 
 /** Rows sounding right now, with a count each, since notes on one pad overlap. */
 const sounding = reactive(new Map<number, number>());
-const lit = computed(() => new Set(sounding.keys()));
+const litKey = (row: number, semis: number) => row * 100 + semis + MAX_SEMITONES;
+const lit = computed(() => {
+  const set = new Set<number>();
+  for (const k of sounding.keys()) {
+    const row = Math.floor(k / 100);
+    if (view.mode !== "keys") set.add(row);
+    else if (row === active.value) set.add((k % 100) - MAX_SEMITONES);
+  }
+  return set;
+});
 let timers: number[] = [];
 
 /** Lights the row of each note as it plays. */
 const lightSink: NoteSink = {
-  onNote(pad, bank, _velocity, at, lengthMs) {
-    const row = bank * 16 + pad;
+  onNote(pad, bank, _velocity, at, lengthMs, pitch) {
+    const row = litKey(bank * 16 + pad, semitones(pitch));
     const on = window.setTimeout(() => {
       sounding.set(row, (sounding.get(row) ?? 0) + 1);
       const off = window.setTimeout(() => {
@@ -93,18 +111,38 @@ const lightSink: NoteSink = {
     sounding.clear();
   },
 };
-const midiSink = createMidiSink(() => view.sound && store.connected);
-const sink = fanOut(lightSink, midiSink);
+/** Pads with a melody, and the one open in the keys, play here: the unit cannot play a pad
+ * at another pitch live. All of a pad's notes play in one place, so they cut each other. */
+const melodic = computed(() => new Set(doc.value.notes.filter((n) => semitones(n.pitch)).map(padIndex)));
+const playsHere = (row: number) =>
+  (melodic.value.has(row) || (view.mode === "keys" && active.value === row)) && !!details.get(row)?.sample;
+const midiSink = createMidiSink(
+  () => view.sound && store.connected,
+  (row) => !playsHere(row),
+);
+const keysSink = createKeysSink(() => view.sound && store.connected, playsHere, (row) => details.get(row));
+const sink = fanOut(lightSink, midiSink, keysSink);
 transport.setSink(sink);
 
 function audition(row: number) {
   const { pad, bank } = fromPadIndex(row);
-  sink.onNote(pad, bank, view.velocity, performance.now(), 150);
+  sink.onNote(pad, bank, view.velocity, performance.now(), 150, 0);
+}
+
+/** Hear a key of the pad open in the keys. */
+async function auditionKey(semis: number) {
+  const row = active.value;
+  if (row === null || !view.sound || !details.get(row)?.sample || !(await keysSink.prepare(row))) return;
+  const { pad, bank } = fromPadIndex(row);
+  sink.onNote(pad, bank, view.velocity, performance.now(), 300, pitchOf(semis));
 }
 
 function toggleSound() {
   view.sound = !view.sound;
-  if (!view.sound) midiSink.silence?.();
+  if (!view.sound) {
+    midiSink.silence?.();
+    keysSink.silence?.();
+  }
 }
 
 function setTempo() {
@@ -227,11 +265,19 @@ watch(
 const gateOf = (row: number) => details.get(row)?.params.find((p) => p.name === "gate")?.value;
 
 const picked = ref<number | null>(null);
+// The keys show one pad's notes, so a selection made elsewhere would move notes unseen.
+watch([() => view.mode, picked], () => view.mode === "keys" && select(new Set()));
 /** The row last clicked, or the first one. */
 const active = computed(() => {
   const rows = doc.value.rows;
   return picked.value !== null && rows.includes(picked.value) ? picked.value : (rows[0] ?? null);
 });
+// Read samples that will play here before they are needed.
+watch(
+  () => [...details.keys()].filter(playsHere),
+  (rows) => rows.forEach((row) => keysSink.prepare(row)),
+);
+
 const gateBlock = computed(() => {
   if (active.value === null) return "Add a pad first";
   if (!store.pads[active.value]?.hasSample) return "This pad holds no sample";
@@ -252,8 +298,8 @@ async function setGate(e: Event) {
 /** Ticks each Gate-off pad sounds for at the tempo here; Gate-on pads follow their notes. */
 const ring = computed(() => {
   const ticksPerMs = (transport.state.bpm * PPQ) / 60_000;
-  const map = new Map<number, number>();
-  for (const [row, d] of details) if (d.sample && gateOf(row) === 0) map.set(row, playMs(d) * ticksPerMs);
+  const map = new Map<number, { ticks: number; poly: boolean }>();
+  for (const [row, d] of details) if (d.sample && gateOf(row) === 0) map.set(row, { ticks: playMs(d) * ticksPerMs, poly: isPoly(d) });
   return map;
 });
 const ringText = computed(() => {
@@ -317,6 +363,12 @@ function nudge(ticks: number, rowsBy: number) {
   const changes = new Map<number, Partial<NoteFields>>();
   for (const n of notes) {
     const tick = n.tick + ticks;
+    if (view.mode === "keys") {
+      const semis = semitones(n.pitch) - rowsBy;
+      if (tick < 0 || tick >= doc.value.lengthTicks || Math.abs(semis) > MAX_SEMITONES) return;
+      changes.set(n.id, rowsBy ? { tick, pitch: pitchOf(semis) } : { tick });
+      continue;
+    }
     const r = rows.indexOf(padIndex(n)) + rowsBy;
     if (tick < 0 || tick >= doc.value.lengthTicks || r < 0 || r >= rows.length) return;
     changes.set(n.id, { tick, ...fromPadIndex(rows[r]) });
@@ -339,7 +391,7 @@ function onKey(e: KeyboardEvent) {
   if (key === " ") transport.toggle();
   else if (mod && key === "z" && !e.shiftKey) props.model.undo();
   else if (mod && (key === "y" || (key === "z" && e.shiftKey))) props.model.redo();
-  else if (mod && key === "a") select(new Set(doc.value.notes.map((n) => n.id)));
+  else if (mod && key === "a") select(new Set(doc.value.notes.filter((n) => view.mode !== "keys" || padIndex(n) === active.value).map((n) => n.id)));
   else if (mod && key === "c") copy();
   else if (mod && key === "x") {
     copy();
@@ -362,7 +414,7 @@ function onKey(e: KeyboardEvent) {
       transport.seek(Math.max(0, transport.state.cue + step));
       canvas.value?.reveal(transport.state.cue);
     }
-  } else if ((key === "arrowup" || key === "arrowdown") && selection.value.size) nudge(0, key === "arrowup" ? -1 : 1);
+  } else if ((key === "arrowup" || key === "arrowdown") && selection.value.size) nudge(0, (key === "arrowup" ? -1 : 1) * (view.mode === "keys" && e.shiftKey ? 12 : 1));
   else handled = false;
   if (handled) e.preventDefault();
 }
@@ -377,7 +429,7 @@ const noteCount = computed(() => doc.value.notes.length);
 <script lang="ts">
 /** Shared by every editor instance, and kept while the app runs. */
 const editorView = reactive({
-  mode: "grid" as "grid" | "roll",
+  mode: "grid" as "grid" | "roll" | "keys",
   grid: 120,
   snap: true,
   velocity: 127,
@@ -392,7 +444,8 @@ const editorView = reactive({
       <span v-if="expanded" class="slot mono">{{ padLabel(model.slot) }}</span>
       <div class="segmented">
         <button :class="{ on: view.mode === 'grid' }" title="Click steps on and off" @click="view.mode = 'grid'">Step grid</button>
-        <button :class="{ on: view.mode === 'roll' }" title="Move, stretch and select notes" @click="view.mode = 'roll'">Piano roll</button>
+        <button :class="{ on: view.mode === 'roll' }" title="Move, stretch and select notes" @click="view.mode = 'roll'">Pads</button>
+        <button :class="{ on: view.mode === 'keys' }" title="One pad as a piano roll: its notes by pitch" @click="view.mode = 'keys'">Piano roll</button>
       </div>
 
       <label class="field">
@@ -402,7 +455,7 @@ const editorView = reactive({
         </select>
       </label>
 
-      <label v-if="view.mode === 'roll'" class="field" title="Hold Alt while dragging to place freely">
+      <label v-if="view.mode !== 'grid'" class="field" title="Hold Alt while dragging to place freely">
         <span class="label">Snap</span>
         <span class="switch"><input v-model="view.snap" type="checkbox" /><span /></span>
       </label>
@@ -494,13 +547,20 @@ const editorView = reactive({
         </select>
       </label>
 
+      <label v-if="view.mode === 'keys' && active !== null" class="field" title="The pad whose notes are shown">
+        <span class="label">Pad</span>
+        <select :value="active" @change="picked = Number(($event.target as HTMLSelectElement).value)">
+          <option v-for="p in doc.rows" :key="p" :value="p">{{ padOption(p) }}</option>
+        </select>
+      </label>
+
       <label
         v-if="active !== null"
         class="field"
         :title="gateBlock ?? `Gate on: ${padLabel(active)} stops when its note ends. Off: the sample plays out. Changes the pad on the SP-404MKII, for every pattern. Click a row to pick its pad.`"
       >
         <span class="label">Gate</span>
-        <span class="mono picked">{{ padLabel(active) }}</span>
+        <span v-if="view.mode !== 'keys'" class="mono picked">{{ padLabel(active) }}</span>
         <span class="switch">
           <input type="checkbox" :checked="gateOf(active) === 1" :disabled="!!gateBlock" @change="setGate" /><span />
         </span>
@@ -529,6 +589,7 @@ const editorView = reactive({
       :ring="ring"
       :fill="expanded"
       @activate="picked = $event"
+      @key="auditionKey"
       @commit="commit"
       @select="select"
       @seek="seek"
@@ -541,7 +602,12 @@ const editorView = reactive({
       <template v-if="view.mode === 'grid'">Click or drag across steps to turn them on and off.</template>
       <template v-else>
         Click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
-        select. Right-click or Delete removes. A faint tail shows how long a Gate-off pad rings.
+        select. Right-click or Delete removes.
+        <template v-if="view.mode === 'keys'">
+          Up and Down move the selection a semitone, with Shift an octave. The SP-404MKII reaches an octave either
+          way. In this editor, pitched pads play through this computer, without the unit's effects; a saved pattern plays them on the unit.
+        </template>
+        A faint tail shows how long a Gate-off pad rings.
       </template>
       Drag the velocity bars up and down. Click the ruler to move the playhead.
     </p>

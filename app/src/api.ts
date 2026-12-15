@@ -146,6 +146,26 @@ export interface PatternDetail {
   padsUsed: number[];
 }
 
+/** A note for this computer to play at another pitch, with the pad's settings. */
+export interface KeyNote {
+  pad: number;
+  path: string;
+  size: number | null;
+  semitones: number;
+  /** The pad's own speed, 1 = normal. */
+  speed: number;
+  gain: number;
+  start: number;
+  end: number;
+  loopTop: number;
+  looped: boolean;
+  reverse: boolean;
+  gate: boolean;
+  poly: boolean;
+  delayMs: number;
+  lengthMs: number;
+}
+
 /** A pad's grid entry and details, read back after a change. */
 export interface PadState {
   pad: Pad;
@@ -328,6 +348,10 @@ export const api = {
   midiNotes: (notes: { pad: number; velocity: number; delayMs: number; lengthMs: number }[]) =>
     invoke<void>("midi_notes", { notes }),
   midiAllOff: () => invoke<void>("midi_all_off"),
+  /** Play pitched notes on this computer; their samples must be fetched first. No notes
+   * only opens the output. */
+  keysNotes: (notes: KeyNote[], output: string | null) => invoke<void>("keys_notes", { notes, output }),
+  keysOff: (all: boolean) => invoke<void>("keys_off", { all }),
   /** Cut off Gate-off pads that ring on. Only for pads still sounding: it presses them. */
   midiCut: (pads: number[]) => invoke<void>("midi_cut", { pads }),
   patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>

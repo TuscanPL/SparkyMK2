@@ -5,6 +5,7 @@ mod commands;
 mod edit;
 mod export;
 mod files;
+mod keys;
 mod library;
 mod logging;
 mod midi;
@@ -104,6 +105,7 @@ pub fn run() {
             app.manage(audio::Player::new(app.handle().clone()));
             app.manage(Mutex::new(audio::SoundCache::new()));
             app.manage(audio::Monitor::new());
+            app.manage(keys::Keys::new());
             log::info!("SparkyMK2 {} started", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
@@ -140,6 +142,8 @@ pub fn run() {
             midi::midi_notes,
             midi::midi_all_off,
             midi::midi_cut,
+            keys::keys_notes,
+            keys::keys_off,
             screens::screens,
             screens::set_screen,
             screens::restore_screen,

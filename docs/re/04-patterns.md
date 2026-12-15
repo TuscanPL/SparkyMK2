@@ -18,7 +18,7 @@ records. The last two records are an end record and a trailer.
 | 0 | u8 delta: ticks from **this** record to the next one. An event's time is the sum of byte 0 over all earlier records. **[C][F]** |
 | 1 | record type (below) |
 | 2 | low nibble: pad group, 0 = banks A–E, 1 = banks F–J **[C]**. Bit `0x40` also appears on some notes (61 of 1982 recorded notes, none in project 01); the app ignores it; meaning unknown **[F][B]** |
-| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: bit 7 is a flag and bits 0–6 a value; `0x8D` is most common, probably the original pitch _(?)_. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]**. Plain and pitched notes on one pad play as separate voices: a C8 note with `0x8D` and a later plain one overlapped, while two plain ones cut each other off (by ear, fw 5.52) |
+| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: `0x80 \| (13 + semitones)`, so `0x8D` is the sample's own pitch and `0x81`–`0x99` are −12 to +12. Measured by bouncing a pattern with 0, +1, +3, +7, +12, −12 and −6 (fw 5.52): on a pad with Vinyl on, the note is the sample played at 2^(semitones/12) speed with linear interpolation (correlation 0.998–1.000 with our own resampling). Not measured with Vinyl off. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]**. Plain and pitched notes on one pad play as separate voices: a C8 note with `0x8D` and a later plain one overlapped, while two plain ones cut each other off (by ear, fw 5.52) |
 | 4 | note-on velocity, 1–127. 127 on 94 % of recorded notes; project 01 uses the whole range **[C][F][B]** |
 | 5 | note-off velocity. 64 on every recorded note; project 01 also has 0, 46 and 81 **[C][F][B]** |
 | 6–7 | u16 LE gate length in ticks **[C]** |
@@ -214,3 +214,12 @@ the WAV to the host** through the file API, in the reverse direction.
 
 - `AB ptn:u16` → `2B ptn:u16 exists 00`: pattern exists (01-transport.md).
 - `AD`, `AE`, `AF`, `B0` are sent by other pattern actions; not decoded yet.
+
+## Playing a pitch live
+
+Measured on fw 5.52, 2026-12-15:
+
+- MIDI channel 16, notes 36–60, was silent with the unit in its normal mode (tried on C13 and
+  C15). It needs chromatic mode, which is switched on by hand (Shift + pad 4).
+- Pitch Coarse (`73`) had no effect on a pad with Vinyl on.
+- So the app plays pitched notes itself (`app/src-tauri/src/keys.rs`).

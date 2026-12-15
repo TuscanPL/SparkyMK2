@@ -8,9 +8,10 @@ import { PPQ, type PatternDoc } from "./model";
 export interface NoteSink {
   /**
    * A note is due. `at` is the performance.now() time it should sound, up to LOOKAHEAD_MS
-   * ahead of now, so an output can schedule it precisely; `lengthMs` is its gate.
+   * ahead of now, so an output can schedule it precisely; `lengthMs` is its gate, `pitch` its
+   * stored pitch value.
    */
-  onNote(pad: number, bank: number, velocity: number, at: number, lengthMs: number): void;
+  onNote(pad: number, bank: number, velocity: number, at: number, lengthMs: number, pitch: number): void;
   /** Drop notes not yet due and release those held; one-shot samples may ring on. */
   allNotesOff?(): void;
   /** The user stopped playback: like allNotesOff, and cut off samples ringing on too. */
@@ -84,7 +85,7 @@ export function createTransport(doc: () => PatternDoc, bpm: number): Transport {
       const to = upto - base;
       for (const n of d.notes) {
         if (n.tick >= to) break;
-        if (n.tick >= from) sink?.onNote(n.pad, n.bank, n.velocity, timeOf(base + n.tick), n.length * msPerTick);
+        if (n.tick >= from) sink?.onNote(n.pad, n.bank, n.velocity, timeOf(base + n.tick), n.length * msPerTick, n.pitch);
       }
       scheduled = upto;
     }

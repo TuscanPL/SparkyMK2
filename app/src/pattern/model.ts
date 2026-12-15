@@ -1,7 +1,7 @@
 // The pattern being edited: one in-memory copy that the step grid, the piano roll and the
 // playhead all read, with undo and redo. Nothing here talks to the device.
 import { computed, shallowRef } from "vue";
-import type { Note, PatternDetail } from "../api";
+import type { Note, PadDetail, PatternDetail } from "../api";
 
 /** Ticks per quarter note in every pattern file (docs/re/04-patterns.md). */
 export const PPQ = 480;
@@ -46,8 +46,20 @@ export interface PatternDoc {
 export type NoteFields = Omit<PatternNote, "id" | "pitch" | "offVelocity" | "flags"> &
   Partial<Pick<PatternNote, "pitch" | "offVelocity" | "flags">>;
 
-/** The pitch value of a chromatic note at the sample's own pitch. */
+/** The pitch value of a chromatic note at the sample's own pitch; each step is a semitone
+ * (measured on fw 5.52). */
 const ORIGINAL_PITCH = 0x8d;
+/** The unit's range, either way. */
+export const MAX_SEMITONES = 12;
+/** Semitones from the sample's own pitch, for a note's stored pitch value. */
+export const semitones = (pitch: number) =>
+  pitch ? Math.min(MAX_SEMITONES, Math.max(-MAX_SEMITONES, (pitch & 0x7f) - (ORIGINAL_PITCH & 0x7f))) : 0;
+export const pitchOf = (semis: number) => ORIGINAL_PITCH + semis;
+
+export const param = (d: PadDetail, name: string) => d.params.find((p) => p.name === name)?.value ?? 0;
+/** Whether the pad's Chromatic mode lets its notes overlap. */
+export const isPoly = (d: PadDetail) => (param(d, "mode-flags") & 16) !== 0;
+
 const OFF_VELOCITY = 64;
 
 let nextId = 1;
@@ -115,6 +127,13 @@ export function emptyDoc(rows: number[] = [], bars = 4, beatsPerBar = 4): Patter
 export function addNotes(doc: PatternDoc, fields: NoteFields[]): { doc: PatternDoc; ids: number[] } {
   const added = fields.map((f) => makeNote(fitPad(doc.notes, f)));
   return { doc: normalise({ ...doc, notes: [...doc.notes, ...added] }), ids: added.map((n) => n.id) };
+}
+
+/** Make a pad's plain notes chromatic if it has any chromatic one, so they share a voice. */
+export function unifyPad(doc: PatternDoc, pad: number): PatternDoc {
+  const own = doc.notes.filter((n) => padIndex(n) === pad);
+  if (!own.some((n) => n.pitch) || own.every((n) => n.pitch)) return doc;
+  return updateNotes(doc, new Map(own.filter((n) => !n.pitch).map((n) => [n.id, { pitch: ORIGINAL_PITCH }])));
 }
 
 export function removeNotes(doc: PatternDoc, ids: Iterable<number>): PatternDoc {

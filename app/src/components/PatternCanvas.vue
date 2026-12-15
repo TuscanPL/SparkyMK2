@@ -12,6 +12,9 @@ import {
   ticksPerBar,
   updateNotes,
   fromPadIndex,
+  MAX_SEMITONES,
+  pitchOf,
+  semitones,
   type Cell,
   type NoteFields,
   type PatternDoc,
@@ -21,8 +24,9 @@ import { store } from "../store";
 
 const props = defineProps<{
   doc: PatternDoc;
-  /** Step grid for quick programming, or piano roll for lengths and placement. */
-  mode: "grid" | "roll";
+  /** Step grid for quick programming, piano roll for lengths and placement, or keys: one
+   * pad's notes by pitch. */
+  mode: "grid" | "roll" | "keys";
   /** Grid step in ticks: the step-grid resolution and the roll's snap. */
   grid: number;
   snap: boolean;
@@ -38,8 +42,9 @@ const props = defineProps<{
   lit: ReadonlySet<number>;
   /** The pad picked for the toolbar's Gate switch. */
   active: number | null;
-  /** How long a hit sounds on each Gate-off pad, in ticks, whatever its note's length. */
-  ring: ReadonlyMap<number, number>;
+  /** How long a hit at the sample's own pitch sounds on each Gate-off pad, in ticks,
+   * whatever its note's length, and whether the pad's notes may overlap. */
+  ring: ReadonlyMap<number, { ticks: number; poly: boolean }>;
   /** Take the height given, with rows as tall as fit, instead of the rows' own height. */
   fill: boolean;
 }>();
@@ -50,6 +55,7 @@ const emit = defineEmits<{
   seek: [tick: number];
   audition: [row: number];
   activate: [row: number];
+  key: [semitones: number];
   removeRow: [row: number];
 }>();
 
@@ -57,6 +63,8 @@ const RULER = 22;
 /** Row height, and its range when the rows share out a filled window. */
 const ROW_NORMAL = 24;
 const ROW_FILL_MIN = 30;
+/** Keys: 25 rows, so lower ones. */
+const KEY_ROW = 18;
 const ROW_FILL_MAX = 72;
 const VEL_GAP = 8;
 const VEL = 72;
@@ -70,13 +78,30 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const width = ref(600);
 let observer: ResizeObserver | undefined;
 
-const rows = computed(() => props.doc.rows);
+/** Semitones, top key first. */
+const KEYS = Array.from({ length: 2 * MAX_SEMITONES + 1 }, (_, i) => MAX_SEMITONES - i);
+const keys = computed(() => props.mode === "keys");
+/** What each row stands for: a pad, or in keys mode a pitch in semitones. */
+const rows = computed<readonly number[]>(() => (!keys.value ? props.doc.rows : props.active === null ? [] : KEYS));
+const rowValue = (n: PatternNote) => (keys.value ? semitones(n.pitch) : padIndex(n));
+/** Keys mode shows one pad's notes only. */
+const visible = (n: PatternNote) => !keys.value || padIndex(n) === props.active;
+/** The fields that put a note on a row. */
+const onRow = (value: number): Partial<NoteFields> => (keys.value ? { pitch: pitchOf(value) } : fromPadIndex(value));
+
+const KEY_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const pitchClass = (semis: number) => ((semis % 12) + 12) % 12;
+const isBlack = (semis: number) => [1, 3, 6, 8, 10].includes(pitchClass(semis));
+/** Named as on the unit's MIDI chart: the sample's own pitch is C3. */
+const keyName = (semis: number) => `${KEY_NAMES[pitchClass(semis)]}${3 + Math.floor(semis / 12)}`;
+const signed = (semis: number) => (semis > 0 ? `+${semis}` : `−${-semis}`);
 const roll = ref<HTMLDivElement | null>(null);
 const rollHeight = ref(0);
 const rowH = computed(() => {
-  if (!props.fill || !rows.value.length) return ROW_NORMAL;
+  const least = keys.value ? KEY_ROW : props.fill ? ROW_FILL_MIN : ROW_NORMAL;
+  if (!props.fill || !rows.value.length) return least;
   const room = rollHeight.value - RULER - VEL_GAP - VEL - BAR_H;
-  return Math.min(ROW_FILL_MAX, Math.max(ROW_FILL_MIN, Math.floor(room / rows.value.length)));
+  return Math.min(ROW_FILL_MAX, Math.max(least, Math.floor(room / rows.value.length)));
 });
 const rowsHeight = computed(() => rows.value.length * rowH.value);
 const velTop = computed(() => RULER + rowsHeight.value + VEL_GAP);
@@ -152,7 +177,7 @@ const rowAt = (y: number) => {
 };
 
 function noteRect(n: PatternNote) {
-  const r = rows.value.indexOf(padIndex(n));
+  const r = rows.value.indexOf(rowValue(n));
   const x = xOf(n.tick);
   const w = Math.max(3, n.length * pxPerTick());
   return { x, y: RULER + r * rowH.value + 3, w, h: rowH.value - 6 };
@@ -162,11 +187,11 @@ function noteRect(n: PatternNote) {
 function noteAt(x: number, y: number): PatternNote | null {
   const r = rowAt(y);
   if (r < 0) return null;
-  const pad = rows.value[r];
+  const row = rows.value[r];
   const notes = shown().notes;
   for (let i = notes.length - 1; i >= 0; i--) {
     const n = notes[i];
-    if (padIndex(n) !== pad) continue;
+    if (!visible(n) || rowValue(n) !== row) continue;
     const b = noteRect(n);
     if (x >= b.x && x <= b.x + b.w) return n;
   }
@@ -178,6 +203,7 @@ function stemAt(x: number): PatternNote | null {
   let best: PatternNote | null = null;
   let bestD = 7;
   for (const n of shown().notes) {
+    if (!visible(n)) continue;
     const d = Math.abs(xOf(n.tick) - x) - (props.selection.has(n.id) ? 2 : 0);
     if (d < bestD) {
       bestD = d;
@@ -207,7 +233,7 @@ function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   const { x, y } = local(e);
   const el = canvas.value!;
-  if (rowAt(y) >= 0) emit("activate", rows.value[rowAt(y)]);
+  if (!keys.value && rowAt(y) >= 0) emit("activate", rows.value[rowAt(y)]);
   if (y < RULER) {
     drag = { kind: "seek" };
     emit("seek", Math.max(0, snapTick(tickOf(x), e)));
@@ -228,6 +254,7 @@ function onPointerDown(e: PointerEvent) {
   } else {
     const n = noteAt(x, y);
     if (n) {
+      heard = keys.value ? semitones(n.pitch) : null;
       const selected = props.selection.has(n.id);
       let ids: Set<number>;
       if (e.shiftKey) {
@@ -293,7 +320,8 @@ function onPointerMove(e: PointerEvent) {
     const r1 = Math.floor((Math.max(d.y0, d.y1) - RULER) / rowH.value);
     const ids = new Set(d.keep);
     for (const n of props.doc.notes) {
-      const r = rows.value.indexOf(padIndex(n));
+      if (!visible(n)) continue;
+      const r = rows.value.indexOf(rowValue(n));
       if (r >= r0 && r <= r1 && n.tick <= t1 && n.tick + Math.max(n.length, 1 / pxPerTick()) >= t0) ids.add(n.id);
     }
     emit("select", ids);
@@ -304,6 +332,14 @@ function onPointerMove(e: PointerEvent) {
     preview.value = updateNotes(d.base, changes);
   }
   schedule();
+}
+
+/** Sound a key as a note is dragged onto it, once per key. */
+let heard: number | null = null;
+function hear(semis: number) {
+  if (semis === heard || props.playing) return;
+  heard = semis;
+  emit("key", semis);
 }
 
 /** The doc with the selection moved or resized (Ctrl: moved copies, originals stay). */
@@ -323,11 +359,12 @@ function dragged(d: Extract<Drag, { kind: "move" | "resize" }>, x: number, y: nu
   const minTick = Math.min(...notes.map((n) => n.tick));
   const maxTick = Math.max(...notes.map((n) => n.tick));
   delta = Math.min(Math.max(delta, -minTick), d.base.lengthTicks - 1 - maxTick);
-  const rowIx = notes.map((n) => rows.value.indexOf(padIndex(n)));
+  const rowIx = notes.map((n) => rows.value.indexOf(rowValue(n)));
   let dr = Math.round((y - d.y0) / rowH.value);
   dr = Math.min(Math.max(dr, -Math.min(...rowIx)), rows.value.length - 1 - Math.max(...rowIx));
   if (!delta && !dr) return d.base;
-  const moved = (n: PatternNote, i: number) => ({ ...fromPadIndex(rows.value[rowIx[i] + dr]), tick: n.tick + delta });
+  const moved = (n: PatternNote, i: number) => ({ ...onRow(rows.value[rowIx[i] + dr]), tick: n.tick + delta });
+  if (keys.value) hear(rows.value[rows.value.indexOf(rowValue(d.anchor)) + dr]);
   if (e.ctrlKey || e.metaKey) {
     return addNotes(d.base, notes.map((n, i) => ({ ...n, ...moved(n, i) }))).doc;
   }
@@ -382,15 +419,22 @@ function addAt(x: number, y: number, e: { altKey: boolean }) {
   const tick = snapOn(e) ? Math.floor(raw / props.grid) * props.grid : Math.round(raw);
   if (tick < 0 || tick >= props.doc.lengthTicks) return;
   const { doc, ids } = addNotes(props.doc, [
-    { ...fromPadIndex(rows.value[r]), tick, length: lastLength || props.grid, velocity: props.velocity },
+    {
+      ...fromPadIndex(keys.value ? props.active! : rows.value[r]),
+      ...onRow(rows.value[r]),
+      tick,
+      length: lastLength || props.grid,
+      velocity: props.velocity,
+    },
   ]);
+  if (keys.value && !props.playing) emit("key", rows.value[r]);
   emit("commit", doc);
   emit("select", new Set(ids));
 }
 
 /** Right-click deletes a note in the roll. */
 function onContextMenu(e: MouseEvent) {
-  if (props.mode !== "roll") return;
+  if (props.mode === "grid") return;
   const { x, y } = local(e);
   const hit = noteAt(x, y);
   if (!hit) return;
@@ -481,11 +525,11 @@ function drawTails(ctx: CanvasRenderingContext2D, doc: PatternDoc, t0: number, t
     const n = doc.notes[i];
     const pad = padIndex(n);
     const ring = props.ring.get(pad);
-    const r = rowIx.get(pad);
-    if (ring === undefined || r === undefined) continue;
-    const cut = next.get(pad) ?? doc.lengthTicks;
+    const r = rowIx.get(rowValue(n));
+    if (ring === undefined || r === undefined || !visible(n)) continue;
+    const cut = (ring.poly ? undefined : next.get(pad)) ?? doc.lengthTicks;
     next.set(pad, n.tick);
-    const end = Math.min(n.tick + ring, cut);
+    const end = Math.min(n.tick + ring.ticks / 2 ** (semitones(n.pitch) / 12), cut);
     if (n.tick > t1 || end < t0) continue;
     const on = props.selection.has(n.id);
     const y = RULER + r * rowH.value + 3;
@@ -516,9 +560,12 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   ctx.fillRect(0, 0, w, h);
   // Row stripes, and the lit rows of pads sounding.
   for (let r = 0; r < rowCount; r++) {
-    if (r % 2) {
-      ctx.fillStyle = "rgba(255,255,255,0.02)";
+    if (keys.value ? isBlack(rows.value[r]) : r % 2) {
+      ctx.fillStyle = keys.value ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.02)";
       ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value);
+    } else if (keys.value) {
+      ctx.fillStyle = rows.value[r] === 0 ? "rgba(69,212,184,0.10)" : "rgba(255,255,255,0.03)";
+      ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value - 1);
     }
   }
   // Past the end of the pattern.
@@ -540,7 +587,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   };
   ctx.lineWidth = 1;
   const stepPx = props.grid * ppt;
-  if (props.mode === "roll" && stepPx >= 6) {
+  if (props.mode !== "grid" && stepPx >= 6) {
     for (let t = Math.ceil(t0 / props.grid) * props.grid; t <= Math.min(t1, len); t += props.grid) {
       if (t % PPQ) lineAt(t, "rgba(255,255,255,0.035)", RULER);
     }
@@ -581,8 +628,8 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   } else {
     drawTails(ctx, doc, t0, t1, rowIx, c);
     for (const n of doc.notes) {
-      if (n.tick > t1 || n.tick + n.length < t0) continue;
-      const r = rowIx.get(padIndex(n));
+      if (!visible(n) || n.tick > t1 || n.tick + n.length < t0) continue;
+      const r = rowIx.get(rowValue(n));
       if (r === undefined) continue;
       const x = xOf(n.tick);
       const nw = Math.max(3, n.length * ppt);
@@ -598,6 +645,13 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
         ctx.strokeStyle = c.accent;
         ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, rowH.value - 7);
       }
+      const semis = semitones(n.pitch);
+      if (!keys.value && semis && nw >= 24) {
+        ctx.fillStyle = "#0d0e11";
+        ctx.font = `10px ${c.mono}`;
+        ctx.textBaseline = "middle";
+        ctx.fillText(signed(semis), x + 4, y + (rowH.value - 6) / 2 + 0.5);
+      }
     }
   }
 
@@ -609,7 +663,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   ctx.fillRect(0, vt - 0.5, w, 1);
   ctx.fillRect(0, vt + VEL / 2, w, 1);
   for (const n of doc.notes) {
-    if (n.tick > t1 || n.tick < t0 - 4 / ppt) continue;
+    if (!visible(n) || n.tick > t1 || n.tick < t0 - 4 / ppt) continue;
     const x = Math.round(xOf(n.tick));
     const vh = (n.velocity / 127) * (VEL - 4);
     ctx.fillStyle = sel.has(n.id) ? c.accent : c.teal;
@@ -736,7 +790,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
 });
 watch(
-  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, height.value],
+  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, props.active, height.value],
   () => {
     clampScroll();
     schedule();
@@ -757,6 +811,21 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
   <div ref="roll" class="roll" :class="{ fill }">
     <div class="labels">
       <div class="label-ruler" :style="{ height: `${RULER}px` }" />
+      <template v-if="keys">
+        <div
+          v-for="semis in rows"
+          :key="`key${semis}`"
+          class="key"
+          :class="{ black: isBlack(semis), root: semis === 0, lit: lit.has(semis) }"
+          :style="{ height: `${rowH}px` }"
+          title="Click to hear this key"
+          @click="emit('key', semis)"
+        >
+          <span class="mono">{{ keyName(semis) }}</span>
+          <span class="offset mono">{{ semis === 0 ? "original" : signed(semis) }}</span>
+        </div>
+      </template>
+      <template v-else>
       <div
         v-for="row in rows"
         :key="row"
@@ -772,6 +841,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
           <Icon name="close" :size="11" />
         </button>
       </div>
+      </template>
       <div class="vel-label label" :style="{ marginTop: `${VEL_GAP}px`, height: `${VEL}px` }">Velocity</div>
     </div>
     <div ref="wrap" class="canvas-wrap">
@@ -844,6 +914,47 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 .row-label.lit {
   border-left-color: var(--teal);
   background: var(--teal-soft);
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 11px;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  color: #17181c;
+  background: #d9dade;
+  border-bottom: 1px solid #a9abb3;
+}
+
+.key.black {
+  color: #c9cbd3;
+  background: linear-gradient(90deg, #24262d 72%, #d9dade 72%);
+  border-bottom-color: transparent;
+}
+
+.key .offset {
+  opacity: 0.6;
+}
+
+.key.black .offset {
+  color: #17181c;
+}
+
+.key.root {
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--teal);
+}
+
+.key:hover {
+  filter: brightness(1.12);
+}
+
+.key.lit {
+  background: var(--teal);
+  color: #0d0e11;
 }
 
 .pad {
