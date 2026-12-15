@@ -133,6 +133,12 @@ export interface Note {
   flags: number;
 }
 
+/** A pattern chain: pattern slots in play order, and `All` or `Off` for repeat. */
+export interface Chain {
+  repeat: string;
+  steps: number[];
+}
+
 export interface PatternDetail {
   index: number;
   label: string;
@@ -358,6 +364,11 @@ export const api = {
   midiCut: (pads: number[]) => invoke<void>("midi_cut", { pads }),
   patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>
     invoke<void>("pattern_save", { project, slot, lengthTicks, beatsPerBar, notes }),
+  /** The current project's 16 pattern chains, null where there is none. */
+  chains: () => invoke<(Chain | null)[]>("chains"),
+  /** Write chain `index` (from 0) of `project`; no steps deletes it. */
+  chainSave: (project: number, index: number, chain: Chain) =>
+    invoke<void>("chain_save", { project, index, repeat: chain.repeat, steps: chain.steps }),
   screens: () => invoke<ScreenImages>("screens"),
   listVolume: (volume: Volume, path: string) => invoke<CardListing>("list_volume", { volume, path }),
   fileSizes: (volume: Volume, paths: string[]) => invoke<(number | null)[]>("file_sizes", { volume, paths }),

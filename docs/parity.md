@@ -75,6 +75,7 @@ where SparkyMK2 stands on each.
 | Pattern matrix with existence flags | ✅ | ✅ |
 | Pattern info and MIDI note map | ✅ file format decoded | ✅ |
 | Drag and drop pattern export | see Import / export | 🟡 export buttons, no dragging out |
+| Pattern chains: order, repeat, play, save (not in the official app) | `PTN/PATTERNCHAIN_nn.CHN` | 🟡 built, not yet tried on the unit |
 | Pattern import (`.BIN` / `.MID`) | 🟡 app copies into `PTN/` (from code); not captured | ❌ |
 
 ## Settings tab

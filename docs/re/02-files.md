@@ -11,7 +11,7 @@ ROLAND/SP-404MKII/
     PADCONF.BIN                pad and project parameters (52000 bytes; 31488 in version 2)
     SMPL/BANKb-pp.SMP          b = 1..10 (A..J), pp = 01..16
     PTN/PTNnnnnn.BIN           nnnnn = 00001..00160, pattern data
-    PTN/PATTERNCHAIN_00.CHN    pattern chains (XML)
+    PTN/PATTERNCHAIN_nn.CHN    pattern chains (XML), nn = 00–15
     PICTURE/startup_1..2.bmp   device display images (1086 bytes each)
     PICTURE/screen_saver_1..4.bmp
 ```

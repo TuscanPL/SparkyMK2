@@ -139,6 +139,8 @@ pub fn run() {
             edit::rename_project,
             edit::clear_project,
             edit::pattern_save,
+            edit::chains,
+            edit::chain_save,
             midi::midi_notes,
             midi::midi_all_off,
             midi::midi_cut,

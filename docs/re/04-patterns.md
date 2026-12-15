@@ -111,18 +111,25 @@ scratch slot (fw 5.52):
 So the editor saves a pattern by selecting another project, writing the file, and
 selecting the original project again. Playback on the unit stops during the switch.
 
-## `PTN/PATTERNCHAIN_00.CHN`
+## `PTN/PATTERNCHAIN_nn.CHN`
 
-XML, not parsed by the app **[C]**. Observed content **[F]**:
+XML, not parsed by the app **[C]**. A project has up to 16 chains of up to 16 patterns each
+(Roland's manual). `nn` counts from 0: project 01 has `00` to `08`, one for each of its first
+nine banks **[F]**. That `nn` 00 is chain 1 on the unit's screen is assumed.
 
 ```xml
+<?xml version="1.0"?>
 <ROLAND_SP404MKII_PATTERN_CHAIN>
-  <REPEAT VALUE="All"/>
-  <CURRENT VALUE="0"/>
-  <PTN NUMBER="1"/>   <!-- 1-based pattern number, repeats allowed, in chain order -->
-  …
+	<REPEAT VALUE="All"/>      <!-- All or Off; the unit also has Current, spelling not seen -->
+	<CURRENT VALUE="0"/>       <!-- probably the cursor: always below the number of patterns -->
+	<PTN NUMBER="0"/>          <!-- pattern slot from 0 (A1), repeats allowed, in play order -->
+	…
 </ROLAND_SP404MKII_PATTERN_CHAIN>
 ```
+
+Pattern numbers count from 0 here, but from 1 in the `PTNnnnnn.BIN` names. In all 15 chains of
+the backups every number points at an existing pattern when counted from 0; counted from 1, 5 of
+them would use patterns the project doesn't have **[F]**.
 
 ## Export as SMF (host side)
 

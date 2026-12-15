@@ -1,6 +1,7 @@
 //! SP-404MKII card file formats. Layouts are specified in `docs/re/02-files.md`.
 
 pub mod audio;
+pub mod chain;
 pub mod padconf;
 pub mod pattern;
 pub mod picture;
@@ -9,6 +10,7 @@ pub mod smf;
 pub mod smp;
 pub mod wav;
 
+pub use chain::Chain;
 pub use padconf::Padconf;
 pub use pattern::Pattern;
 pub use smp::Sample;
@@ -29,6 +31,8 @@ pub enum FormatError {
     UnsupportedPadconf(u8),
     #[error("invalid pattern file: {0}")]
     BadPattern(&'static str),
+    #[error("invalid pattern chain: {0}")]
+    BadChain(&'static str),
     #[error("invalid MIDI file: {0}")]
     BadMidi(&'static str),
     #[error("invalid display image: {0}")]

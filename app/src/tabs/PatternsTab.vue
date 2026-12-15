@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
+import ChainEditor from "../components/ChainEditor.vue";
 import BankStrip from "../components/BankStrip.vue";
 import PadGrid from "../components/PadGrid.vue";
 import PatternEditor from "../components/PatternEditor.vue";
@@ -8,6 +9,7 @@ import { bpm, padLabel } from "../format";
 import { exportPattern } from "../exporting";
 import { handleError, loadPatterns, store } from "../store";
 import { barCount, createModel, docFromDetail, emptyDoc, type PatternModel } from "../pattern/model";
+import { CHAINS, chainAt, chainDirty, chainView, chainsLoading, forgetChains, loadChains } from "../pattern/chains";
 import { dropDraft, getDraft, setDraft } from "../pattern/session";
 
 const counts = computed(() => {
@@ -71,6 +73,43 @@ watch(
   { immediate: true },
 );
 
+// ---- Chains ----
+
+const chainEditor = ref<InstanceType<typeof ChainEditor> | null>(null);
+
+// Read along with the patterns, so a refresh or another project brings both up to date.
+watch(
+  () => [chainView.open, store.patterns, store.connected] as const,
+  ([open, patterns, connected]) => {
+    if (!connected || !patterns.length) forgetChains();
+    else if (open) loadChains();
+  },
+  { immediate: true },
+);
+
+function pickSlot(index: number) {
+  if (!chainView.open) store.selectedPattern = index;
+  else if (store.patterns[index]) chainEditor.value?.add(index);
+}
+
+function openPattern(slot: number) {
+  chainView.open = false;
+  store.bank = Math.floor(slot / 16);
+  store.selectedPattern = slot;
+}
+
+/** Times the open chain plays the pattern in a slot. */
+const uses = (index: number) => chainAt(chainView.index).steps.filter((s) => s === index).length;
+
+const chainTitle = (i: number) => {
+  const n = chainAt(i).steps.length;
+  return `Chain ${i + 1}: ${n ? `${n} ${n === 1 ? "pattern" : "patterns"}` : "empty"}${chainDirty(i) ? ", not saved" : ""}`;
+};
+
+function chainKeys(e: KeyboardEvent) {
+  if (chainView.open) chainEditor.value?.onKey(e);
+}
+
 /**
  * Start an empty pattern in an empty slot, with a row for each pad of the slot's bank
  * that holds a sample; rows can be added and removed after.
@@ -96,23 +135,45 @@ function discardNew(slot: number) {
     <BankStrip :counts="counts" :loading="store.patternsLoading" />
 
     <div class="body">
-      <section>
+      <section class="left" tabindex="-1" @keydown="chainKeys">
+        <div class="segmented">
+          <button :class="{ on: !chainView.open }" title="Edit single patterns" @click="chainView.open = false">Patterns</button>
+          <button :class="{ on: chainView.open }" title="Put patterns in order and play them one after another" @click="chainView.open = true">Chains</button>
+        </div>
         <PadGrid
           :bank="store.bank"
-          :selected="store.selectedPattern"
+          :selected="chainView.open ? null : store.selectedPattern"
           :filled="(i) => !!store.patterns[i] || !!slotText(i)"
           accent="teal"
-          @select="store.selectedPattern = $event"
+          @select="pickSlot"
         >
           <template #default="{ index }">
             <span v-if="slotText(index)" class="slot-name" :class="{ draft: slotText(index) !== 'Pattern' }">
               {{ slotText(index) }}
             </span>
+            <span v-if="chainView.open && uses(index)" class="uses mono">×{{ uses(index) }}</span>
           </template>
         </PadGrid>
       </section>
 
-      <section class="detail panel">
+      <section v-if="chainView.open" class="detail panel" tabindex="-1" @keydown="chainKeys">
+        <div class="chains">
+          <button
+            v-for="(_, i) in CHAINS"
+            :key="i"
+            class="mono"
+            :class="{ on: chainView.index === i, filled: chainAt(i).steps.length }"
+            :title="chainTitle(i)"
+            @click="chainView.index = i"
+          >
+            {{ i + 1 }}<span v-if="chainDirty(i)" class="dot" />
+          </button>
+          <span v-if="chainsLoading" class="spinner" />
+        </div>
+        <ChainEditor ref="chainEditor" @open="openPattern" />
+      </section>
+
+      <section v-else class="detail panel">
         <div v-if="store.selectedPattern === null" class="placeholder muted">Select a pattern slot.</div>
         <div v-else-if="!store.patterns[store.selectedPattern] && !model" class="placeholder muted empty">
           {{ padLabel(store.selectedPattern) }} holds no pattern.
@@ -186,6 +247,76 @@ function discardNew(slot: number) {
   gap: 14px;
 }
 
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  outline: none;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  flex: 1;
+  justify-content: center;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.segmented button.on {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.uses {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.chains {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chains button {
+  position: relative;
+  min-width: 36px;
+  justify-content: center;
+  color: var(--faint);
+}
+
+.chains button.filled {
+  color: var(--text);
+  border-color: var(--teal);
+}
+
+.chains button.on {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .slot-name {
   font-size: 12px;
   color: var(--teal);
@@ -196,6 +327,7 @@ function discardNew(slot: number) {
 }
 
 .detail {
+  outline: none;
   min-height: 0;
   min-width: 0;
   overflow: auto;
