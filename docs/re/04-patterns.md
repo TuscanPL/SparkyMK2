@@ -225,6 +225,10 @@ Legato and matching it against the sample:
 - The pitch changes 58–62 ms after the note's tick, in 2 ms at most (0 → +3, 0 → +12). So the
   portamento in the manual is not audible in a pattern as a slide; playing by hand was not measured.
 - Once the sample has run out, the next note starts it again.
+- Four notes recorded on the unit with C13 on Legato are stored like any Mono note: bit 7 set,
+  nothing else marked. They did not overlap (gaps of 345–456 ticks), so how the unit records
+  overlapping Legato notes is still unseen.
+- Bit `0x40` of byte 2 is not a Legato mark: plain notes far from any other on the pad have it.
 
 ## Playing a pitch live
 
