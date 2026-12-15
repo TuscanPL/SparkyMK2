@@ -18,7 +18,7 @@ records. The last two records are an end record and a trailer.
 | 0 | u8 delta: ticks from **this** record to the next one. An event's time is the sum of byte 0 over all earlier records. **[C][F]** |
 | 1 | record type (below) |
 | 2 | low nibble: pad group, 0 = banks A–E, 1 = banks F–J **[C]**. Bit `0x40` also appears on some notes (61 of 1982 recorded notes, none in project 01); the app ignores it; meaning unknown **[F][B]** |
-| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: `0x80 \| (13 + semitones)`, so `0x8D` is the sample's own pitch and `0x81`–`0x99` are −12 to +12. Measured by bouncing a pattern with 0, +1, +3, +7, +12, −12 and −6 (fw 5.52): on a pad with Vinyl on, the note is the sample played at 2^(semitones/12) speed with linear interpolation (correlation 0.998–1.000 with our own resampling). Not measured with Vinyl off. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]**. Plain and pitched notes on one pad play as separate voices: a C8 note with `0x8D` and a later plain one overlapped, while two plain ones cut each other off (by ear, fw 5.52) |
+| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: `13 + semitones`, with bit 7 set for a note that shares the pad's one voice (Mono, Legato) and clear for a Poly one. So `0x8D` is the sample's own pitch, `0x81`–`0x99` are −12 to +12, and `0x0D` is the sample's own pitch in Poly. Poly was read from chords recorded on the unit with C13 set to Poly (`0D`, `0F`, `12` overlapping). With bit 7 set, a later note cuts the earlier one even on a Poly pad, and only the last of a chord on one tick sounds (two pads bounced, fw 5.52). Measured by bouncing a pattern with 0, +1, +3, +7, +12, −12 and −6 (fw 5.52): on a pad with Vinyl on, the note is the sample played at 2^(semitones/12) speed with linear interpolation (correlation 0.998–1.000 with our own resampling). Not measured with Vinyl off. Plain and pitched notes on one pad play as separate voices: a C8 note with `0x8D` and a later plain one overlapped, while two plain ones cut each other off (by ear, fw 5.52) |
 | 4 | note-on velocity, 1–127. 127 on 94 % of recorded notes; project 01 uses the whole range **[C][F][B]** |
 | 5 | note-off velocity. 64 on every recorded note; project 01 also has 0, 46 and 81 **[C][F][B]** |
 | 6–7 | u16 LE gate length in ticks **[C]** |
@@ -214,6 +214,17 @@ the WAV to the host** through the file API, in the reverse direction.
 
 - `AB ptn:u16` → `2B ptn:u16 exists 00`: pattern exists (01-transport.md).
 - `AD`, `AE`, `AF`, `B0` are sent by other pattern actions; not decoded yet.
+
+## Legato pads
+
+Measured on fw 5.52, 2026-12-15, by bouncing a pattern with C13 (Gate off, Vinyl on) set to
+Legato and matching it against the sample:
+
+- A chromatic note (bit 7 set) that comes while the pad still sounds does not restart the sample, even if
+  the two notes do not overlap. The sample plays on from where it is, at the new pitch.
+- The pitch changes 58–62 ms after the note's tick, in 2 ms at most (0 → +3, 0 → +12). So the
+  portamento in the manual is not audible in a pattern as a slide; playing by hand was not measured.
+- Once the sample has run out, the next note starts it again.
 
 ## Playing a pitch live
 

@@ -162,6 +162,8 @@ export interface KeyNote {
   reverse: boolean;
   gate: boolean;
   poly: boolean;
+  /** A note carries on the one still sounding, at its own pitch. */
+  legato: boolean;
   delayMs: number;
   lengthMs: number;
 }

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import Icon from "./Icon.vue";
 import PatternCanvas from "./PatternCanvas.vue";
-import { BANK_LETTERS, padLabel } from "../format";
+import { BANK_LETTERS, FLAG, padLabel } from "../format";
 import {
   MAX_BARS,
   MIN_BARS,
@@ -20,14 +20,18 @@ import {
   ticksPerBar,
   updateNotes,
   MAX_SEMITONES,
+  isLegato,
   isPoly,
   pitchOf,
   semitones,
   unifyPad,
+  voiceNotes,
+  voiced,
   type NoteFields,
   type PatternDoc,
   type PatternModel,
 } from "../pattern/model";
+import { NOTE_NAMES, SCALES, nearest, scalePitches, stepBy } from "../pattern/scale";
 import { createKeysSink } from "../pattern/keys";
 import { createMidiSink, fanOut } from "../pattern/midi";
 import { createTransport, type NoteSink } from "../pattern/transport";
@@ -65,9 +69,17 @@ watch(doc, (d) => {
 });
 
 /** In the keys, a pad's plain notes become chromatic along with the rest: the unit plays
- * the two kinds as separate voices. */
-const commit = (next: PatternDoc) =>
-  props.model.commit(view.mode === "keys" && active.value !== null ? unifyPad(next, active.value) : next);
+ * the two kinds as separate voices. Every edit also marks chromatic notes as Poly or not,
+ * after their pad: the unit goes by the note. */
+function commit(next: PatternDoc) {
+  if (view.mode === "keys" && active.value !== null) next = unifyPad(next, active.value);
+  next = voiceNotes(next, polyPad);
+  if (next !== doc.value) props.model.commit(next);
+}
+function polyPad(row: number): boolean | undefined {
+  const d = details.get(row);
+  return d && isPoly(d);
+}
 const select = (ids: Set<number>) => (selection.value = ids);
 
 // ---- Transport ----
@@ -134,7 +146,7 @@ async function auditionKey(semis: number) {
   const row = active.value;
   if (row === null || !view.sound || !details.get(row)?.sample || !(await keysSink.prepare(row))) return;
   const { pad, bank } = fromPadIndex(row);
-  sink.onNote(pad, bank, view.velocity, performance.now(), 300, pitchOf(semis));
+  sink.onNote(pad, bank, view.velocity, performance.now(), 300, voiced(pitchOf(semis), !!polyPad(row)));
 }
 
 function toggleSound() {
@@ -284,6 +296,50 @@ const gateBlock = computed(() => {
   return editBlock(active.value) ?? (gateOf(active.value) === undefined ? "Reading the pad…" : null);
 });
 
+const scale = computed(() => scalePitches(view.scale, view.scaleRoot));
+const padNotes = computed(() => doc.value.notes.filter((n) => padIndex(n) === active.value));
+const offScale = computed(() => padNotes.value.filter((n) => !scale.value.includes(semitones(n.pitch))));
+
+/** Move notes outside the scale onto it: the selected ones, or all of the pad's. */
+function fitToScale() {
+  const some = offScale.value.filter((n) => selection.value.has(n.id));
+  const fitted = some.length ? some : offScale.value;
+  const changes = new Map(fitted.map((n) => [n.id, { pitch: pitchOf(nearest(scale.value, semitones(n.pitch))) }]));
+  const next = updateNotes(doc.value, changes);
+  // Two notes that started together may have landed on one pitch.
+  const taken = new Set(next.notes.filter((n) => padIndex(n) === active.value && !changes.has(n.id)).map((n) => `${n.tick}:${semitones(n.pitch)}`));
+  const doubles = new Set<number>();
+  for (const n of next.notes) {
+    if (!changes.has(n.id)) continue;
+    const at = `${n.tick}:${semitones(n.pitch)}`;
+    if (taken.has(at)) doubles.add(n.id);
+    taken.add(at);
+  }
+  commit(doubles.size ? removeNotes(next, doubles) : next);
+}
+
+/** Notes of the pad that don't match its Voices setting, such as from before it changed. */
+const misvoiced = computed(() => {
+  const poly = active.value === null ? undefined : polyPad(active.value);
+  return poly === undefined ? 0 : padNotes.value.filter((n) => voiced(n.pitch, poly) !== n.pitch).length;
+});
+
+const flagsOf = (row: number) => details.get(row)?.params.find((p) => p.name === "mode-flags")?.value ?? 0;
+
+/** Mono, Legato or Poly: the pad's Chromatic setting. */
+async function setVoices(e: Event) {
+  const input = e.target as HTMLSelectElement;
+  root.value?.focus({ preventScroll: true });
+  const row = active.value;
+  if (row === null) return;
+  const both = FLAG.legato | FLAG.poly;
+  const detail = await setPadParam(row, "mode-flags", (flagsOf(row) & ~both) | Number(input.value));
+  if (detail) {
+    details.set(row, detail);
+    commit(doc.value);
+  } else input.value = String(flagsOf(row) & both);
+}
+
 async function setGate(e: Event) {
   const input = e.target as HTMLInputElement;
   // Space should play again, not flip the switch.
@@ -298,8 +354,10 @@ async function setGate(e: Event) {
 /** Ticks each Gate-off pad sounds for at the tempo here; Gate-on pads follow their notes. */
 const ring = computed(() => {
   const ticksPerMs = (transport.state.bpm * PPQ) / 60_000;
-  const map = new Map<number, { ticks: number; poly: boolean }>();
-  for (const [row, d] of details) if (d.sample && gateOf(row) === 0) map.set(row, { ticks: playMs(d) * ticksPerMs, poly: isPoly(d) });
+  const map = new Map<number, { ticks: number; legato: boolean }>();
+  for (const [row, d] of details) {
+    if (d.sample && gateOf(row) === 0) map.set(row, { ticks: playMs(d) * ticksPerMs, legato: isLegato(d) });
+  }
   return map;
 });
 const ringText = computed(() => {
@@ -364,8 +422,10 @@ function nudge(ticks: number, rowsBy: number) {
   for (const n of notes) {
     const tick = n.tick + ticks;
     if (view.mode === "keys") {
-      const semis = semitones(n.pitch) - rowsBy;
-      if (tick < 0 || tick >= doc.value.lengthTicks || Math.abs(semis) > MAX_SEMITONES) return;
+      const from = semitones(n.pitch);
+      // A whole octave moves as it is; a single step goes to the scale's next note.
+      const semis = Math.abs(rowsBy) === 12 ? from - rowsBy : stepBy(scale.value, from, -rowsBy);
+      if (tick < 0 || tick >= doc.value.lengthTicks || semis === undefined || Math.abs(semis) > MAX_SEMITONES) return;
       changes.set(n.id, rowsBy ? { tick, pitch: pitchOf(semis) } : { tick });
       continue;
     }
@@ -435,6 +495,9 @@ const editorView = reactive({
   velocity: 127,
   /** Play the notes on the SP-404MKII over USB MIDI while the playhead runs. */
   sound: true,
+  /** The piano roll's scale, by id, and its root as semitones above C. */
+  scale: "chromatic",
+  scaleRoot: 0,
 });
 </script>
 
@@ -554,6 +617,39 @@ const editorView = reactive({
         </select>
       </label>
 
+      <template v-if="view.mode === 'keys' && active !== null">
+        <label class="field" title="Notes you add or move keep to this scale. The sample's own pitch counts as C.">
+          <span class="label">Scale</span>
+          <select v-if="view.scale !== 'chromatic'" v-model.number="view.scaleRoot" aria-label="Root note">
+            <option v-for="(name, i) in NOTE_NAMES" :key="name" :value="i">{{ name }}</option>
+          </select>
+          <select v-model="view.scale" aria-label="Scale">
+            <option v-for="s in SCALES" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+        </label>
+        <button v-if="offScale.length" title="Move the notes outside the scale to its nearest notes: the selected ones, or all of this pad's" @click="fitToScale">
+          Fit {{ offScale.length }} to scale
+        </button>
+        <label
+          class="field"
+          :title="gateBlock ?? `How ${padLabel(active)}'s notes share the pad. Mono: each starts the sample again and cuts off the last. Legato: a note that comes while the pad still sounds only changes the pitch, and the sample plays on. Poly: they sound together. Changes the pad on the SP-404MKII, and this pattern's notes when you save it; other patterns keep theirs until edited.`"
+        >
+          <span class="label">Voices</span>
+          <select :value="flagsOf(active) & (FLAG.legato | FLAG.poly)" :disabled="!!gateBlock" @change="setVoices">
+            <option :value="0">Mono</option>
+            <option :value="FLAG.legato">Legato</option>
+            <option :value="FLAG.poly">Poly</option>
+          </select>
+        </label>
+        <button
+          v-if="misvoiced"
+          title="These notes were saved with another Voices setting, and the SP-404MKII plays them that way. Change them to match the pad, then save."
+          @click="commit(doc)"
+        >
+          Update {{ misvoiced }} {{ misvoiced === 1 ? "note" : "notes" }} to {{ active !== null && polyPad(active) ? "Poly" : "one voice" }}
+        </button>
+      </template>
+
       <label
         v-if="active !== null"
         class="field"
@@ -588,6 +684,7 @@ const editorView = reactive({
       :active="active"
       :ring="ring"
       :fill="expanded"
+      :scale="scale"
       @activate="picked = $event"
       @key="auditionKey"
       @commit="commit"
@@ -604,7 +701,7 @@ const editorView = reactive({
         Click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
         select. Right-click or Delete removes.
         <template v-if="view.mode === 'keys'">
-          Up and Down move the selection a semitone, with Shift an octave. The SP-404MKII reaches an octave either
+          Up and Down move the selection to the next note of the scale, with Shift an octave. The SP-404MKII reaches an octave either
           way. In this editor, pitched pads play through this computer, without the unit's effects; a saved pattern plays them on the unit.
         </template>
         A faint tail shows how long a Gate-off pad rings.

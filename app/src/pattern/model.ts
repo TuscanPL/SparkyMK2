@@ -56,6 +56,14 @@ export const semitones = (pitch: number) =>
   pitch ? Math.min(MAX_SEMITONES, Math.max(-MAX_SEMITONES, (pitch & 0x7f) - (ORIGINAL_PITCH & 0x7f))) : 0;
 export const pitchOf = (semis: number) => ORIGINAL_PITCH + semis;
 
+/** Set on a chromatic note that shares the pad's one voice (Mono, Legato), clear on one
+ * that sounds together with others (Poly), as the unit records them. */
+const ONE_VOICE = 0x80;
+export const isPolyNote = (pitch: number) => pitch !== 0 && !(pitch & ONE_VOICE);
+/** A pitch value marked for a Poly pad or for any other. */
+export const voiced = (pitch: number, poly: boolean) =>
+  !pitch ? 0 : poly ? pitch & ~ONE_VOICE : pitch | ONE_VOICE;
+
 export const param = (d: PadDetail, name: string) => d.params.find((p) => p.name === name)?.value ?? 0;
 /** Whether the pad's Chromatic mode lets its notes overlap. */
 export const isPoly = (d: PadDetail) => (param(d, "mode-flags") & 16) !== 0;
@@ -93,7 +101,7 @@ export function makeNote(fields: NoteFields, id = nextId++): PatternNote {
  */
 function fitPad(notes: readonly PatternNote[], f: NoteFields): NoteFields {
   if (f.pitch) return f;
-  const chromatic = notes.some((n) => padIndex(n) === padIndex(f) && n.pitch & 0x80);
+  const chromatic = notes.some((n) => padIndex(n) === padIndex(f) && n.pitch);
   return chromatic ? { ...f, pitch: ORIGINAL_PITCH } : f;
 }
 
@@ -135,6 +143,21 @@ export function unifyPad(doc: PatternDoc, pad: number): PatternDoc {
   if (!own.some((n) => n.pitch) || own.every((n) => n.pitch)) return doc;
   return updateNotes(doc, new Map(own.filter((n) => !n.pitch).map((n) => [n.id, { pitch: ORIGINAL_PITCH }])));
 }
+
+/** Mark every chromatic note for its pad's setting; `poly` answers undefined for a pad not
+ * read yet, whose notes stay as they are. */
+export function voiceNotes(doc: PatternDoc, poly: (pad: number) => boolean | undefined): PatternDoc {
+  const changes = new Map<number, Partial<NoteFields>>();
+  for (const n of doc.notes) {
+    const pitch = voiced(n.pitch, poly(padIndex(n)) ?? isPolyNote(n.pitch));
+    if (pitch !== n.pitch) changes.set(n.id, { pitch });
+  }
+  return updateNotes(doc, changes);
+}
+
+/** Whether a note on the pad carries on the one still sounding instead of starting the
+ * sample again. */
+export const isLegato = (d: PadDetail) => !isPoly(d) && (param(d, "mode-flags") & 8) !== 0;
 
 export function removeNotes(doc: PatternDoc, ids: Iterable<number>): PatternDoc {
   const drop = new Set(ids);

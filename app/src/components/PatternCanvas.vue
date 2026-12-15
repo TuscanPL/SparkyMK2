@@ -13,6 +13,7 @@ import {
   updateNotes,
   fromPadIndex,
   MAX_SEMITONES,
+  isPolyNote,
   pitchOf,
   semitones,
   type Cell,
@@ -20,6 +21,7 @@ import {
   type PatternDoc,
   type PatternNote,
 } from "../pattern/model";
+import { NOTE_NAMES, nearest, pitchClass, stepBy, stepsBetween } from "../pattern/scale";
 import { store } from "../store";
 
 const props = defineProps<{
@@ -43,10 +45,12 @@ const props = defineProps<{
   /** The pad picked for the toolbar's Gate switch. */
   active: number | null;
   /** How long a hit at the sample's own pitch sounds on each Gate-off pad, in ticks,
-   * whatever its note's length, and whether the pad's notes may overlap. */
-  ring: ReadonlyMap<number, { ticks: number; poly: boolean }>;
+   * whatever its note's length, and whether the pad is Legato. */
+  ring: ReadonlyMap<number, { ticks: number; legato: boolean }>;
   /** Take the height given, with rows as tall as fit, instead of the rows' own height. */
   fill: boolean;
+  /** Pitches notes may take in keys mode, lowest first. */
+  scale: readonly number[];
 }>();
 
 const emit = defineEmits<{
@@ -86,14 +90,13 @@ const rows = computed<readonly number[]>(() => (!keys.value ? props.doc.rows : p
 const rowValue = (n: PatternNote) => (keys.value ? semitones(n.pitch) : padIndex(n));
 /** Keys mode shows one pad's notes only. */
 const visible = (n: PatternNote) => !keys.value || padIndex(n) === props.active;
-/** The fields that put a note on a row. */
-const onRow = (value: number): Partial<NoteFields> => (keys.value ? { pitch: pitchOf(value) } : fromPadIndex(value));
 
-const KEY_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const pitchClass = (semis: number) => ((semis % 12) + 12) % 12;
+const inScale = computed(() => new Set(props.scale));
 const isBlack = (semis: number) => [1, 3, 6, 8, 10].includes(pitchClass(semis));
 /** Named as on the unit's MIDI chart: the sample's own pitch is C3. */
-const keyName = (semis: number) => `${KEY_NAMES[pitchClass(semis)]}${3 + Math.floor(semis / 12)}`;
+const keyName = (semis: number) => `${NOTE_NAMES[pitchClass(semis)]}${3 + Math.floor(semis / 12)}`;
+/** Every pitch allowed: shade the rows as piano keys rather than by scale. */
+const allKeys = computed(() => props.scale.length === KEYS.length);
 const signed = (semis: number) => (semis > 0 ? `+${semis}` : `−${-semis}`);
 const roll = ref<HTMLDivElement | null>(null);
 const rollHeight = ref(0);
@@ -359,17 +362,33 @@ function dragged(d: Extract<Drag, { kind: "move" | "resize" }>, x: number, y: nu
   const minTick = Math.min(...notes.map((n) => n.tick));
   const maxTick = Math.max(...notes.map((n) => n.tick));
   delta = Math.min(Math.max(delta, -minTick), d.base.lengthTicks - 1 - maxTick);
-  const rowIx = notes.map((n) => rows.value.indexOf(rowValue(n)));
   let dr = Math.round((y - d.y0) / rowH.value);
+  const rowIx = notes.map((n) => rows.value.indexOf(rowValue(n)));
+  if (keys.value) {
+    // Every note moves by as many notes of the scale as the one held, so chords stay in it.
+    const from = semitones(d.anchor.pitch);
+    const target = Math.min(MAX_SEMITONES, Math.max(-MAX_SEMITONES, from - dr));
+    let steps = dr ? stepsBetween(props.scale, from, nearest(props.scale, target)) : 0;
+    const fits = () => notes.every((n) => stepBy(props.scale, semitones(n.pitch), steps) !== undefined);
+    while (steps && !fits()) steps -= Math.sign(steps);
+    if (!delta && !steps) return d.base;
+    hear(stepBy(props.scale, from, steps)!);
+    return place(
+      notes.map((n) => ({
+        ...(steps ? { pitch: pitchOf(stepBy(props.scale, semitones(n.pitch), steps)!) } : {}),
+        tick: n.tick + delta,
+      })),
+    );
+  }
   dr = Math.min(Math.max(dr, -Math.min(...rowIx)), rows.value.length - 1 - Math.max(...rowIx));
   if (!delta && !dr) return d.base;
-  const moved = (n: PatternNote, i: number) => ({ ...onRow(rows.value[rowIx[i] + dr]), tick: n.tick + delta });
-  if (keys.value) hear(rows.value[rows.value.indexOf(rowValue(d.anchor)) + dr]);
-  if (e.ctrlKey || e.metaKey) {
-    return addNotes(d.base, notes.map((n, i) => ({ ...n, ...moved(n, i) }))).doc;
+  return place(notes.map((n, i) => ({ ...fromPadIndex(rows.value[rowIx[i] + dr]), tick: n.tick + delta })));
+
+  function place(moved: Partial<NoteFields>[]): PatternDoc {
+    if (e.ctrlKey || e.metaKey) return addNotes(d.base, notes.map((n, i) => ({ ...n, ...moved[i] }))).doc;
+    notes.forEach((n, i) => changes.set(n.id, moved[i]));
+    return updateNotes(d.base, changes);
   }
-  notes.forEach((n, i) => changes.set(n.id, moved(n, i)));
-  return updateNotes(d.base, changes);
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -421,13 +440,13 @@ function addAt(x: number, y: number, e: { altKey: boolean }) {
   const { doc, ids } = addNotes(props.doc, [
     {
       ...fromPadIndex(keys.value ? props.active! : rows.value[r]),
-      ...onRow(rows.value[r]),
+      ...(keys.value ? { pitch: pitchOf(nearest(props.scale, rows.value[r])) } : {}),
       tick,
       length: lastLength || props.grid,
       velocity: props.velocity,
     },
   ]);
-  if (keys.value && !props.playing) emit("key", rows.value[r]);
+  if (keys.value && !props.playing) emit("key", nearest(props.scale, rows.value[r]));
   emit("commit", doc);
   emit("select", new Set(ids));
 }
@@ -515,21 +534,40 @@ function alpha(velocity: number) {
   return 0.3 + (velocity / 127) * 0.7;
 }
 
+/** When the sample runs out after each note of a Legato pad: a note that comes while the
+ * pad sounds plays on from where the sample is. */
+function legatoEnds(doc: PatternDoc): Map<number, number> {
+  const ends = new Map<number, number>();
+  /** Per pad: the last note's tick, its speed, and how much of the sample was left then. */
+  const last = new Map<number, { tick: number; speed: number; left: number }>();
+  for (const n of doc.notes) {
+    const ring = props.ring.get(padIndex(n));
+    if (!ring?.legato || isPolyNote(n.pitch)) continue;
+    const before = last.get(padIndex(n));
+    const left = before ? before.left - (n.tick - before.tick) * before.speed : 0;
+    const now = { tick: n.tick, speed: 2 ** (semitones(n.pitch) / 12), left: left > 0 ? left : ring.ticks };
+    last.set(padIndex(n), now);
+    ends.set(n.id, n.tick + now.left / now.speed);
+  }
+  return ends;
+}
+
 /**
  * How long Gate-off pads sound past their notes: up to the end of the sample, the next
  * hit on the pad, or the end of the pattern. A line marks where a sample plays out.
  */
 function drawTails(ctx: CanvasRenderingContext2D, doc: PatternDoc, t0: number, t1: number, rowIx: Map<number, number>, c: Colors) {
   const next = new Map<number, number>();
+  const legato = legatoEnds(doc);
   for (let i = doc.notes.length - 1; i >= 0; i--) {
     const n = doc.notes[i];
     const pad = padIndex(n);
     const ring = props.ring.get(pad);
     const r = rowIx.get(rowValue(n));
     if (ring === undefined || r === undefined || !visible(n)) continue;
-    const cut = (ring.poly ? undefined : next.get(pad)) ?? doc.lengthTicks;
+    const cut = (isPolyNote(n.pitch) ? undefined : next.get(pad)) ?? doc.lengthTicks;
     next.set(pad, n.tick);
-    const end = Math.min(n.tick + ring.ticks / 2 ** (semitones(n.pitch) / 12), cut);
+    const end = Math.min(legato.get(n.id) ?? n.tick + ring.ticks / 2 ** (semitones(n.pitch) / 12), cut);
     if (n.tick > t1 || end < t0) continue;
     const on = props.selection.has(n.id);
     const y = RULER + r * rowH.value + 3;
@@ -560,7 +598,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   ctx.fillRect(0, 0, w, h);
   // Row stripes, and the lit rows of pads sounding.
   for (let r = 0; r < rowCount; r++) {
-    if (keys.value ? isBlack(rows.value[r]) : r % 2) {
+    if (keys.value ? !inScale.value.has(rows.value[r]) || (allKeys.value && isBlack(rows.value[r])) : r % 2) {
       ctx.fillStyle = keys.value ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.02)";
       ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value);
     } else if (keys.value) {
@@ -790,7 +828,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
 });
 watch(
-  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, props.active, height.value],
+  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, props.active, props.scale, height.value],
   () => {
     clampScroll();
     schedule();
@@ -816,7 +854,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
           v-for="semis in rows"
           :key="`key${semis}`"
           class="key"
-          :class="{ black: isBlack(semis), root: semis === 0, lit: lit.has(semis) }"
+          :class="{ black: isBlack(semis), root: semis === 0, off: !inScale.has(semis), lit: lit.has(semis) }"
           :style="{ height: `${rowH}px` }"
           title="Click to hear this key"
           @click="emit('key', semis)"
@@ -946,6 +984,10 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 .key.root {
   font-weight: 700;
   box-shadow: inset 4px 0 0 var(--teal);
+}
+
+.key.off {
+  opacity: 0.35;
 }
 
 .key:hover {

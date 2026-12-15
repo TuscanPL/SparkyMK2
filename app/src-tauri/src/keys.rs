@@ -27,6 +27,10 @@ const IDLE: Duration = Duration::from_secs(60);
 /// Largest gap between the audio clock and the real one before it is set right.
 const DRIFT: Duration = Duration::from_millis(40);
 const MAX_VOICES: usize = 64;
+/// On a Legato pad, a note that comes while the pad sounds does not start the sample again:
+/// the pitch changes this long after the note, and in 2 ms at most, so it is heard as a
+/// step (a pattern rendered by the unit, fw 5.52: 58-62 ms, for +3 and +12 semitones).
+const LEGATO_DELAY: Duration = Duration::from_millis(60);
 
 /// A note from the editor, with the pad settings that shape it.
 #[derive(Deserialize)]
@@ -49,6 +53,8 @@ pub struct KeyNote {
     gate: bool,
     /// Several notes of this pad may sound together.
     poly: bool,
+    /// A note of this pad carries on the one still sounding, at its own pitch.
+    legato: bool,
     delay_ms: f64,
     length_ms: f64,
 }
@@ -57,6 +63,11 @@ struct Voice {
     sound: Arc<Sound>,
     pad: u16,
     poly: bool,
+    legato: bool,
+    /// Already sounding, or ended, before the current buffer.
+    started: bool,
+    /// Speeds to change to, and when: the Legato notes that carried this one on.
+    bends: Vec<(Instant, f64)>,
     gate: bool,
     at: Instant,
     /// When to fade out: the note's end with Gate on, or the pad's next note.
@@ -75,6 +86,21 @@ struct Voice {
 }
 
 impl Voice {
+    /// Frames from start to end, less the one needed to interpolate.
+    fn len(&self) -> f64 {
+        (self.end - self.start) as f64 - 1.0
+    }
+
+    /// Frames played by the time `at`, with `played` as of `clock`.
+    fn position_at(&self, clock: Instant, at: Instant) -> f64 {
+        let (mut t, mut played, mut speed) = (clock.max(self.at), self.played, self.speed);
+        for &(when, next) in self.bends.iter().filter(|b| b.0 < at) {
+            played += when.saturating_duration_since(t).as_secs_f64() * speed;
+            (t, speed) = (t.max(when), next);
+        }
+        played + at.saturating_duration_since(t).as_secs_f64() * speed
+    }
+
     /// The stereo frame at the current position, or `None` past the end.
     fn frame(&mut self) -> Option<[f32; 2]> {
         let len = (self.end - self.start) as f64;
@@ -121,7 +147,10 @@ impl Synth {
         if !voice.poly {
             let earlier = |a: Option<Instant>, b: Instant| Some(a.map_or(b, |a| a.min(b)));
             self.voices.retain(|v| v.pad != voice.pad || v.at != voice.at);
-            for v in self.voices.iter_mut().filter(|v| v.pad == voice.pad) {
+            let pad = voice.pad;
+            // Legato notes are joined when they start, in `join_legato`.
+            let others = self.voices.iter_mut().filter(|v| v.pad == pad && !voice.legato);
+            for v in others {
                 if v.at < voice.at {
                     v.cut = earlier(v.cut, voice.at);
                 } else {
@@ -144,6 +173,32 @@ impl Synth {
         }
     }
 
+    /// Hand each Legato note starting before `until` to the one its pad is still sounding.
+    fn join_legato(&mut self, clock: Instant, until: Instant) {
+        self.voices.sort_by_key(|v| v.at);
+        let mut i = 0;
+        while i < self.voices.len() {
+            let v = &self.voices[i];
+            if v.started || v.at >= until {
+                i += 1;
+                continue;
+            }
+            let (at, cut, speed, pad) = (v.at, v.cut, v.speed, v.pad);
+            let sounding = |u: &Voice| {
+                u.pad == pad && u.cut.is_none_or(|c| c > at) && (u.looped || u.position_at(clock, at) < u.len())
+            };
+            let carried = v.legato.then(|| self.voices[..i].iter().rposition(sounding)).flatten();
+            if let Some(u) = carried {
+                self.voices[u].bends.push((at + LEGATO_DELAY, speed));
+                self.voices[u].cut = cut;
+                self.voices.remove(i);
+            } else {
+                self.voices[i].started = true;
+                i += 1;
+            }
+        }
+    }
+
     /// Mix the next `frames` frames into `self.mix`.
     fn render(&mut self, frames: usize, now: Instant) {
         let clock = match self.clock {
@@ -151,6 +206,8 @@ impl Synth {
             _ => now,
         };
         let rate = self.rate;
+        let next = clock + Duration::from_secs_f64(frames as f64 / rate);
+        self.join_legato(clock, next);
         let offset = |t: Instant| (t.saturating_duration_since(clock).as_secs_f64() * rate) as usize;
         self.mix.clear();
         self.mix.resize(frames, [0.0; 2]);
@@ -158,7 +215,12 @@ impl Synth {
         self.voices.retain_mut(|v| {
             let from = offset(v.at);
             let cut = v.cut.map_or(usize::MAX, offset);
+            let mut bend = v.bends.first().map(|b| offset(b.0));
             for (n, out) in mix.iter_mut().enumerate().skip(from) {
+                while bend.is_some_and(|b| n >= b) {
+                    v.speed = v.bends.remove(0).1;
+                    bend = v.bends.first().map(|b| offset(b.0));
+                }
                 if n >= cut {
                     v.level -= 1.0 / (FADE * rate);
                     if v.level <= 0.0 {
@@ -172,7 +234,7 @@ impl Synth {
             }
             true
         });
-        self.clock = Some(clock + Duration::from_secs_f64(frames as f64 / rate));
+        self.clock = Some(next);
     }
 }
 
@@ -315,6 +377,9 @@ pub async fn keys_notes(
             sound,
             pad: n.pad,
             poly: n.poly,
+            legato: n.legato,
+            started: false,
+            bends: Vec::new(),
             gate: n.gate,
             at,
             cut: n.gate.then(|| at + ms(n.length_ms)),
@@ -361,6 +426,9 @@ mod tests {
             sound: ramp(10_000),
             pad: 1,
             poly: false,
+            legato: false,
+            started: false,
+            bends: Vec::new(),
             gate: false,
             at,
             cut: None,
@@ -405,6 +473,35 @@ mod tests {
             s.render(1_000, now);
             assert_eq!(s.voices.len(), left);
         }
+    }
+
+    #[test]
+    fn legato_notes_carry_on_at_the_new_pitch() {
+        let now = Instant::now();
+        let ms = |n| now + Duration::from_millis(n);
+        let mut s = Synth::new(RATE);
+        // Both handed over early, as the editor does; the second comes 50 ms after the first.
+        s.add(Voice { legato: true, ..voice(now, 0) });
+        s.add(Voice { legato: true, ..voice(ms(50), 12) });
+        s.render(6_000, now);
+        assert_eq!(s.voices.len(), 1);
+        // Normal speed until 60 ms after the second note, then double.
+        assert!((value(&s, 5_000) - 5_000.0).abs() < 1.0);
+        assert!((value(&s, 5_900) - (5_280.0 + 2.0 * 620.0)).abs() < 3.0, "{}", value(&s, 5_900));
+
+        // Once the sample has run out, the next note starts it again.
+        let mut s = Synth::new(RATE);
+        s.add(Voice { legato: true, ..voice(now, 0) });
+        s.add(Voice { legato: true, ..voice(ms(300), 0) });
+        s.render(14_500, now);
+        assert!((value(&s, 14_499) - 99.0).abs() < 1.5, "{}", value(&s, 14_499));
+
+        // So does one after a Gate-on note has ended.
+        let mut s = Synth::new(RATE);
+        s.add(Voice { legato: true, gate: true, cut: Some(ms(50)), ..voice(now, 0) });
+        s.add(Voice { legato: true, gate: true, cut: Some(ms(150)), ..voice(ms(100), 0) });
+        s.render(4_900, now);
+        assert!((value(&s, 4_899) - 99.0).abs() < 1.5, "{}", value(&s, 4_899));
     }
 
     #[test]

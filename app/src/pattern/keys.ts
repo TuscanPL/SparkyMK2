@@ -4,7 +4,7 @@
 import { api, type KeyNote, type PadDetail } from "../api";
 import { playRate } from "../playRate";
 import { notify, store } from "../store";
-import { isPoly, param, semitones } from "./model";
+import { isLegato, isPolyNote, param, semitones } from "./model";
 import type { NoteSink } from "./transport";
 
 /** Frames per millisecond at normal speed. */
@@ -97,7 +97,8 @@ export function createKeysSink(
         looped: !!param(d, "loop"),
         reverse: param(d, "play-mode") === 1,
         gate: param(d, "gate") === 1,
-        poly: isPoly(d),
+        poly: isPolyNote(pitch),
+        legato: isLegato(d) && !isPolyNote(pitch),
         at,
         lengthMs,
       });
