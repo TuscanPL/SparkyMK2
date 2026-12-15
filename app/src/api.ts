@@ -324,6 +324,8 @@ export const api = {
   midiNotes: (notes: { pad: number; velocity: number; delayMs: number; lengthMs: number }[]) =>
     invoke<void>("midi_notes", { notes }),
   midiAllOff: () => invoke<void>("midi_all_off"),
+  /** Cut off Gate-off pads that ring on. Only for pads still sounding: it presses them. */
+  midiCut: (pads: number[]) => invoke<void>("midi_cut", { pads }),
   patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>
     invoke<void>("pattern_save", { project, slot, lengthTicks, beatsPerBar, notes }),
   screens: () => invoke<ScreenImages>("screens"),

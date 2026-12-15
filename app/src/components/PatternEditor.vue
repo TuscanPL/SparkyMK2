@@ -102,7 +102,7 @@ function audition(row: number) {
 
 function toggleSound() {
   view.sound = !view.sound;
-  if (!view.sound) midiSink.allNotesOff?.();
+  if (!view.sound) midiSink.silence?.();
 }
 
 function setTempo() {

@@ -139,6 +139,7 @@ pub fn run() {
             edit::pattern_save,
             midi::midi_notes,
             midi::midi_all_off,
+            midi::midi_cut,
             screens::screens,
             screens::set_screen,
             screens::restore_screen,

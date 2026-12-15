@@ -11,8 +11,10 @@ export interface NoteSink {
    * ahead of now, so an output can schedule it precisely; `lengthMs` is its gate.
    */
   onNote(pad: number, bank: number, velocity: number, at: number, lengthMs: number): void;
-  /** Playback stopped or jumped: silence whatever is still sounding. */
+  /** Drop notes not yet due and release those held; one-shot samples may ring on. */
   allNotesOff?(): void;
+  /** The user stopped playback: like allNotesOff, and cut off samples ringing on too. */
+  silence?(): void;
 }
 
 /** How often the scheduler runs, and how far ahead of the clock it hands notes out. */
@@ -87,7 +89,8 @@ export function createTransport(doc: () => PatternDoc, bpm: number): Transport {
       scheduled = upto;
     }
     if (!state.loop && unwrappedAt(now) >= len) {
-      stop();
+      halt();
+      sink?.allNotesOff?.();
       state.cue = 0;
     }
   }
@@ -107,13 +110,17 @@ export function createTransport(doc: () => PatternDoc, bpm: number): Transport {
     start(state.cue >= doc().lengthTicks ? 0 : state.cue);
   }
 
-  function stop() {
-    if (!state.playing) return;
+  function halt() {
     state.cue = Math.floor(position());
     state.playing = false;
     window.clearInterval(timer);
     timer = undefined;
-    sink?.allNotesOff?.();
+  }
+
+  function stop() {
+    if (!state.playing) return;
+    halt();
+    sink?.silence?.();
   }
 
   return {

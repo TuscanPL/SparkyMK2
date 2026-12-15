@@ -18,10 +18,11 @@ use std::time::{Duration, Instant};
 
 use midir::{MidiOutput, MidiOutputConnection};
 use serde::Deserialize;
-use sp404_proto::PadIndex;
-use tauri::State;
+use sp404_proto::{PadIndex, params::Target};
+use tauri::{AppHandle, Manager, State};
 
-use crate::commands::CmdResult;
+use crate::AppState;
+use crate::commands::{CmdResult, with_device};
 
 const NOTE_BASE: u8 = 36;
 const PAD_NOTE: [u8; 16] = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3];
@@ -29,6 +30,11 @@ const PAD_NOTE: [u8; 16] = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3
 const PORT_MATCH: &str = "SP-404";
 /// Longest gate sent, so a stuck note-off can't hold a pad for minutes.
 const MAX_GATE: Duration = Duration::from_secs(30);
+
+/// Gate, as a pad parameter.
+const GATE: u8 = 0x6A;
+/// Time the unit needs between the steps of [`midi_cut`]: without it, the cut is missed.
+const CUT_GAP: Duration = Duration::from_millis(20);
 
 /// (channel 0–9, note) for a pad.
 fn key(pad: PadIndex) -> (u8, u8) {
@@ -199,6 +205,51 @@ pub fn midi_all_off(state: State<'_, MidiOut>) -> CmdResult<()> {
         let _ = tx.send(Cmd::AllOff);
     }
     Ok(())
+}
+
+/// Cut off Gate-off pads that ring on after their note-off, all at once. Each gets Gate on,
+/// the quietest press, a release, and Gate off again; a note-off alone does not stop them,
+/// nor does this without the gaps (measured by play position, fw 5.52). Pads with Gate on
+/// are skipped: their note-off already stopped them. Only pass pads that can still be
+/// sounding, as the press starts the others for a moment.
+#[tauri::command]
+pub async fn midi_cut(app: AppHandle, state: State<'_, AppState>, pads: Vec<u16>) -> CmdResult<()> {
+    with_device(&state, move |dev| {
+        let mut ringing = Vec::new();
+        for pad in pads {
+            let pad = PadIndex::new(pad).ok_or(format!("no pad with index {pad}"))?;
+            if dev.pad_block(pad)?.param(GATE) == Some(0) {
+                ringing.push(pad);
+            }
+        }
+        if ringing.is_empty() {
+            return Ok(());
+        }
+        let pressed = ringing
+            .iter()
+            .try_for_each(|&pad| dev.set_param(GATE, Target::Pad(pad), 1))
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                thread::sleep(CUT_GAP);
+                let now = Instant::now();
+                app.state::<MidiOut>().send(|| {
+                    let press = |&pad| (now, Event::On { key: key(pad), velocity: 1, gate: CUT_GAP });
+                    Cmd::Notes(ringing.iter().map(press).collect())
+                })
+            });
+        if pressed.is_ok() {
+            // The press and its release, then time for the unit to act on the release.
+            thread::sleep(CUT_GAP * 3);
+        }
+        // Gate goes back off on every pad, even when a step failed.
+        let mut restored = Ok(());
+        for &pad in &ringing {
+            restored = restored.and(dev.set_param(GATE, Target::Pad(pad), 0));
+        }
+        pressed?;
+        Ok(restored?)
+    })
+    .await
 }
 
 #[cfg(test)]

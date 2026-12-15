@@ -7,10 +7,11 @@ import PadGrid from "../components/PadGrid.vue";
 import SoundBrowser from "../components/SoundBrowser.vue";
 import ParamField from "../components/ParamField.vue";
 import WaveformView from "../components/WaveformView.vue";
-import { api, type PadDetail } from "../api";
+import { api } from "../api";
 import { BANK_LETTERS, BPM_RANGES, PARAM_GROUPS, SAMPLE_NAME_LEN, bpm, duration } from "../format";
 import { exportSounds, resampleSound, restoreFromComputer } from "../exporting";
 import { drag, pressPad } from "../drag";
+import { playRate } from "../playRate";
 import {
   analyzeBpm,
   copyBpm,
@@ -162,26 +163,8 @@ watch(index, stopPreview);
 const playhead = ref<number | null>(null);
 let playheadFrame = 0;
 
-/** Frames played per millisecond at normal speed. */
-const NORMAL_RATE = 48;
 /** Further than this from a report (in ms of playback), the playhead is put right. */
 const DRIFT_MS = 250;
-
-/**
- * How fast the pad's play position moves, from its settings. Measured on the unit
- * (fw 5.52): with BPM Sync on, tempo ÷ pad BPM (the bank's or the project's tempo, as
- * Tempo Select says) and Time Stretch is ignored; with it off, Time Stretch %. Pitch
- * and Vinyl do not change it.
- */
-function playRate(d: PadDetail): number {
-  const param = (name: string) => d.params.find((p) => p.name === name)?.value ?? 0;
-  const st = store.status;
-  if (param("bpm-sync") && st && param("bpm") > 0) {
-    const tempo = st.usesProjectTempo ? st.projectTempo : (st.banks[Math.floor(d.index / 16)]?.tempo ?? 0);
-    if (tempo > 0) return (NORMAL_RATE * tempo) / param("bpm");
-  }
-  return (NORMAL_RATE * (param("time-stretch") || 10000)) / 10000;
-}
 
 /** The playhead's anchor: a report, and how the playhead moves on from it. */
 let clock: { at: number; frame: number; rate: number; direction: 1 | -1 } | null = null;
