@@ -196,7 +196,7 @@ function copy() {
   if (!notes.length) return;
   const start = Math.floor(Math.min(...notes.map((n) => n.tick)) / view.grid) * view.grid;
   const end = Math.max(...notes.map((n) => n.tick + n.length));
-  clipboard.notes = notes.map(({ pad, bank, tick, length, velocity }) => ({ pad, bank, tick: tick - start, length, velocity }));
+  clipboard.notes = notes.map(({ id: _, ...n }) => ({ ...n, tick: n.tick - start }));
   // A whole number of grid steps, so pasting again and again stays on the grid.
   clipboard.span = Math.max(view.grid, Math.ceil((end - start) / view.grid) * view.grid);
 }

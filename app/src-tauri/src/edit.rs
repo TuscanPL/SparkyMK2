@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sp404_device::{Device, screens};
 use sp404_dsp::TempoRange;
-use sp404_formats::pattern::{NoteEdit, PPQ};
+use sp404_formats::pattern::{NoteEdit, NoteExtra, PPQ};
 use sp404_formats::{Pattern, Sample, audio, smp};
 use sp404_proto::PadIndex;
 use sp404_proto::control::{InitScope, MoveMode, PadOp};
@@ -624,6 +624,9 @@ pub struct PatternNoteIn {
     pad: u16,
     velocity: u8,
     length: u16,
+    pitch: u8,
+    off_velocity: u8,
+    flags: u8,
 }
 
 /// The project the unit is switched to while a pattern file is written: any other
@@ -686,6 +689,11 @@ pub async fn pattern_save(
                     pad: pad_index(n.pad)?,
                     velocity: n.velocity,
                     length: n.length,
+                    extra: Some(NoteExtra {
+                        pitch: n.pitch,
+                        off_velocity: n.off_velocity,
+                        flags: n.flags,
+                    }),
                 })
             })
             .collect::<Result<Vec<_>, Failure>>()?;

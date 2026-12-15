@@ -127,6 +127,10 @@ export interface Note {
   pad: number;
   velocity: number;
   length: number;
+  /** 0 for a plain note, otherwise the chromatic pitch value. */
+  pitch: number;
+  offVelocity: number;
+  flags: number;
 }
 
 export interface PatternDetail {

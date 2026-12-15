@@ -280,6 +280,19 @@ pub struct NoteEdit {
     pub pad: PadIndex,
     pub velocity: u8,
     pub length: u16,
+    /// What the note carries besides. `None` takes it from the source note, or the
+    /// defaults of a plain note when there is none.
+    pub extra: Option<NoteExtra>,
+}
+
+/// The fields of a note an editor passes along without showing them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteExtra {
+    /// Byte 3: 0 for a plain note, otherwise the chromatic pitch value.
+    pub pitch: u8,
+    pub off_velocity: u8,
+    /// The high bits of byte 2.
+    pub flags: u8,
 }
 
 impl Pattern {
@@ -296,7 +309,7 @@ impl Pattern {
     ///
     /// A note traced back to an original note (see [`NoteEdit::source`]) keeps that note's
     /// pitch, off velocity and byte-2 flags; any other note is new and gets the defaults
-    /// of [`Pattern::add_note`]. Controls, no-op records, fillers and the trailer stay as
+    /// of [`Pattern::add_note`]. [`NoteEdit::extra`] overrides both. Controls, no-op records, fillers and the trailer stay as
     /// they are, and notes left on their original tick keep their place among the events
     /// on it, so passing the notes back unchanged writes the same file.
     ///
@@ -319,6 +332,19 @@ impl Pattern {
                 length,
                 ..
             } => (tick, pad, velocity, length),
+            _ => unreachable!(),
+        };
+        let extra = |e: &Event| match *e {
+            Event::Note {
+                pitch,
+                off_velocity,
+                flags,
+                ..
+            } => NoteExtra {
+                pitch,
+                off_velocity,
+                flags,
+            },
             _ => unreachable!(),
         };
         let mut claimed = vec![false; originals.len()];
@@ -348,14 +374,15 @@ impl Pattern {
             .collect();
         for (order, edit) in notes.iter().enumerate() {
             let key = (edit.tick, edit.pad, edit.velocity, edit.length);
+            let same = |e: &Event| fields(e) == key && edit.extra.is_none_or(|x| x == extra(e));
             let source = edit.source.or_else(|| {
                 let i = (0..originals.len())
-                    .find(|&i| !claimed[i] && fields(&originals[i].1) == key)?;
+                    .find(|&i| !claimed[i] && same(&originals[i].1))?;
                 claimed[i] = true;
                 Some(i)
             });
             let (rank, base) = match source.map(|i| originals[i]) {
-                Some((index, original)) if fields(&original) == key => {
+                Some((index, original)) if same(&original) => {
                     items.push((edit.tick, index, order, original));
                     continue;
                 }
@@ -380,15 +407,11 @@ impl Pattern {
                     },
                 ),
             };
-            let Event::Note {
+            let NoteExtra {
                 pitch,
                 off_velocity,
                 flags,
-                ..
-            } = base
-            else {
-                unreachable!()
-            };
+            } = edit.extra.unwrap_or_else(|| extra(&base));
             let length = self.checked_gate(edit.tick, edit.length, edit.velocity)?;
             items.push((
                 edit.tick,
@@ -861,10 +884,75 @@ mod tests {
                     pad,
                     velocity,
                     length,
+                    extra: None,
                 },
                 _ => unreachable!(),
             })
             .collect()
+    }
+
+    /// Moved, resized and copied notes keep their pitch when the editor passes it along
+    /// without saying which note they came from.
+    #[test]
+    fn extra_fields_travel_with_the_note() {
+        let mut p = Pattern::new(1, 4).unwrap();
+        for (tick, pitch) in [(0, 0x8D), (0, 0x90), (480, 0)] {
+            p.add_note(NewNote {
+                pitch,
+                ..NewNote::new(pad("C8"), tick, 120, 127)
+            })
+            .unwrap();
+        }
+        let at = |tick, pitch| NoteEdit {
+            source: None,
+            tick,
+            pad: pad("C8"),
+            velocity: 127,
+            length: 120,
+            extra: Some(NoteExtra {
+                pitch,
+                off_velocity: 0x2E,
+                flags: 0x40,
+            }),
+        };
+        let pitches = |p: &Pattern| -> Vec<(u32, u8, u8, u8)> {
+            let p = Pattern::parse(&p.to_bytes().unwrap()).unwrap();
+            p.notes()
+                .map(|e| match *e {
+                    Event::Note {
+                        tick,
+                        pitch,
+                        off_velocity,
+                        flags,
+                        ..
+                    } => (tick, pitch, off_velocity, flags),
+                    _ => unreachable!(),
+                })
+                .collect()
+        };
+        // The 0x90 note moved to 240, the 0x8D one copied to 960.
+        let edited = p.with_notes(&[at(240, 0x90), at(0, 0x8D), at(960, 0x8D)]).unwrap();
+        assert_eq!(
+            pitches(&edited),
+            [
+                (0, 0x8D, 0x2E, 0x40),
+                (240, 0x90, 0x2E, 0x40),
+                (960, 0x8D, 0x2E, 0x40)
+            ]
+        );
+        // Two notes alike but for their pitch are told apart.
+        let only = NoteEdit {
+            extra: Some(NoteExtra {
+                pitch: 0x90,
+                off_velocity: DEFAULT_OFF_VELOCITY,
+                flags: 0,
+            }),
+            ..at(0, 0)
+        };
+        assert_eq!(
+            pitches(&p.with_notes(&[only]).unwrap()),
+            [(0, 0x90, DEFAULT_OFF_VELOCITY, 0)]
+        );
     }
 
     #[test]
@@ -902,6 +990,7 @@ mod tests {
             pad: pad("D1"),
             velocity: 127,
             length: 500,
+            extra: None,
         });
         let edited = p.with_notes(&e).unwrap();
         assert_eq!(

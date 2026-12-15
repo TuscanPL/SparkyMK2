@@ -69,6 +69,7 @@ fn rewrite_mismatch(bytes: &[u8]) -> Option<String> {
                         pad,
                         velocity,
                         length,
+                        extra: None,
                     },
                     _ => unreachable!(),
                 })

@@ -18,7 +18,7 @@ records. The last two records are an end record and a trailer.
 | 0 | u8 delta: ticks from **this** record to the next one. An event's time is the sum of byte 0 over all earlier records. **[C][F]** |
 | 1 | record type (below) |
 | 2 | low nibble: pad group, 0 = banks A–E, 1 = banks F–J **[C]**. Bit `0x40` also appears on some notes (61 of 1982 recorded notes, none in project 01); the app ignores it; meaning unknown **[F][B]** |
-| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: bit 7 is a flag and bits 0–6 a value; `0x8D` is most common, probably the original pitch _(?)_. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]** |
+| 3 | 0 = plain note. Otherwise a pitched (chromatic) note: bit 7 is a flag and bits 0–6 a value; `0x8D` is most common, probably the original pitch _(?)_. Values `0x02`–`0x0E` without bit 7 were seen on one pad; meaning unknown **[C][F]**. Plain and pitched notes on one pad play as separate voices: a C8 note with `0x8D` and a later plain one overlapped, while two plain ones cut each other off (by ear, fw 5.52) |
 | 4 | note-on velocity, 1–127. 127 on 94 % of recorded notes; project 01 uses the whole range **[C][F][B]** |
 | 5 | note-off velocity. 64 on every recorded note; project 01 also has 0, 46 and 81 **[C][F][B]** |
 | 6–7 | u16 LE gate length in ticks **[C]** |

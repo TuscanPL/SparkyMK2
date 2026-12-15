@@ -1,7 +1,7 @@
 // The pattern being edited: one in-memory copy that the step grid, the piano roll and the
 // playhead all read, with undo and redo. Nothing here talks to the device.
 import { computed, shallowRef } from "vue";
-import type { PatternDetail } from "../api";
+import type { Note, PatternDetail } from "../api";
 
 /** Ticks per quarter note in every pattern file (docs/re/04-patterns.md). */
 export const PPQ = 480;
@@ -25,6 +25,11 @@ export interface PatternNote {
   readonly length: number;
   /** Note-on velocity, 1–127. */
   readonly velocity: number;
+  /** 0 for a plain note, otherwise the chromatic pitch value. Not shown yet, but it stays
+   * with the note, as do the next two. */
+  readonly pitch: number;
+  readonly offVelocity: number;
+  readonly flags: number;
 }
 
 /** Everything undo covers. Never mutated: every edit makes a new one. */
@@ -37,7 +42,13 @@ export interface PatternDoc {
   readonly rows: readonly number[];
 }
 
-export type NoteFields = Omit<PatternNote, "id">;
+/** A note to add; without the hidden fields it gets what the unit records for a pad hit. */
+export type NoteFields = Omit<PatternNote, "id" | "pitch" | "offVelocity" | "flags"> &
+  Partial<Pick<PatternNote, "pitch" | "offVelocity" | "flags">>;
+
+/** The pitch value of a chromatic note at the sample's own pitch. */
+const ORIGINAL_PITCH = 0x8d;
+const OFF_VELOCITY = 64;
 
 let nextId = 1;
 
@@ -57,7 +68,21 @@ export function makeNote(fields: NoteFields, id = nextId++): PatternNote {
     tick: Math.max(0, Math.round(fields.tick)),
     length: clamp(Math.round(fields.length), 1, MAX_LENGTH),
     velocity: clamp(Math.round(fields.velocity), 1, 127),
+    pitch: fields.pitch ?? 0,
+    offVelocity: fields.offVelocity ?? OFF_VELOCITY,
+    flags: fields.flags ?? 0,
   });
+}
+
+/**
+ * Make a plain note that arrives on a pad fit the notes already there. The unit plays
+ * plain and chromatic notes as separate voices, so a pad with both overlaps itself
+ * instead of cutting off (heard on fw 5.52).
+ */
+function fitPad(notes: readonly PatternNote[], f: NoteFields): NoteFields {
+  if (f.pitch) return f;
+  const chromatic = notes.some((n) => padIndex(n) === padIndex(f) && n.pitch & 0x80);
+  return chromatic ? { ...f, pitch: ORIGINAL_PITCH } : f;
 }
 
 /** Notes in play order: by tick, then pad. */
@@ -74,7 +99,7 @@ function normalise(doc: PatternDoc): PatternDoc {
 
 export function docFromDetail(d: PatternDetail): PatternDoc {
   return normalise({
-    notes: d.notes.map((n) => makeNote({ ...fromPadIndex(n.pad), tick: n.tick, length: n.length, velocity: n.velocity })),
+    notes: d.notes.map((n) => makeNote({ ...n, ...fromPadIndex(n.pad) })),
     lengthTicks: Math.max(1, d.lengthTicks),
     beatsPerBar: d.beatsPerBar ?? 4,
     rows: d.padsUsed,
@@ -88,7 +113,7 @@ export function emptyDoc(rows: number[] = [], bars = 4, beatsPerBar = 4): Patter
 // ---- Pure edits: each returns a new doc ----
 
 export function addNotes(doc: PatternDoc, fields: NoteFields[]): { doc: PatternDoc; ids: number[] } {
-  const added = fields.map((f) => makeNote(f));
+  const added = fields.map((f) => makeNote(fitPad(doc.notes, f)));
   return { doc: normalise({ ...doc, notes: [...doc.notes, ...added] }), ids: added.map((n) => n.id) };
 }
 
@@ -100,11 +125,14 @@ export function removeNotes(doc: PatternDoc, ids: Iterable<number>): PatternDoc 
 /** Replace fields of the notes in `changes`, keeping their ids. */
 export function updateNotes(doc: PatternDoc, changes: Map<number, Partial<NoteFields>>): PatternDoc {
   if (!changes.size) return doc;
+  const staying = doc.notes.filter((n) => !changes.has(n.id));
   return normalise({
     ...doc,
     notes: doc.notes.map((n) => {
       const c = changes.get(n.id);
-      return c ? makeNote({ ...n, ...c }, n.id) : n;
+      if (!c) return n;
+      const next = { ...n, ...c };
+      return makeNote(padIndex(next) === padIndex(n) ? next : fitPad(staying, next), n.id);
     }),
   });
 }
@@ -253,7 +281,7 @@ export interface SerialisedPattern {
   lengthTicks: number;
   beatsPerBar: number;
   /** In play order. `pad` is the pad index, 0–159, as `pattern_detail` gives it. */
-  notes: { tick: number; pad: number; velocity: number; length: number }[];
+  notes: Note[];
 }
 
 export function serialise(model: PatternModel): SerialisedPattern {
@@ -263,6 +291,14 @@ export function serialise(model: PatternModel): SerialisedPattern {
     ppq: PPQ,
     lengthTicks: d.lengthTicks,
     beatsPerBar: d.beatsPerBar,
-    notes: d.notes.map((n) => ({ tick: n.tick, pad: padIndex(n), velocity: n.velocity, length: n.length })),
+    notes: d.notes.map((n) => ({
+      tick: n.tick,
+      pad: padIndex(n),
+      velocity: n.velocity,
+      length: n.length,
+      pitch: n.pitch,
+      offVelocity: n.offVelocity,
+      flags: n.flags,
+    })),
   };
 }
