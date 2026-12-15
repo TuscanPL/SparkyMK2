@@ -113,6 +113,12 @@ function setTempo() {
   tempoText.value = transport.state.bpm.toFixed(1);
 }
 
+// Stop puts the playhead back where play started; bring that into view when zoomed in.
+watch(
+  () => transport.state.playing,
+  (playing) => !playing && canvas.value?.reveal(transport.state.cue),
+);
+
 /** The playhead as bar.beat.tick, updated every frame while playing. */
 const shownTick = ref(0);
 let clockFrame = 0;

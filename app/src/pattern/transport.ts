@@ -23,7 +23,7 @@ const LOOKAHEAD_MS = 100;
 
 export interface Transport {
   /** Reactive: what the controls show. */
-  readonly state: { playing: boolean; loop: boolean; bpm: number; /** Where play starts, when stopped. */ cue: number };
+  readonly state: { playing: boolean; loop: boolean; bpm: number; /** Where play starts, and where the playhead returns on stop. */ cue: number };
   /** The playhead, in pattern ticks, right now. */
   position(): number;
   play(): void;
@@ -91,7 +91,6 @@ export function createTransport(doc: () => PatternDoc, bpm: number): Transport {
     if (!state.loop && unwrappedAt(now) >= len) {
       halt();
       sink?.allNotesOff?.();
-      state.cue = 0;
     }
   }
 
@@ -106,12 +105,12 @@ export function createTransport(doc: () => PatternDoc, bpm: number): Transport {
 
   function play() {
     if (state.playing) return;
+    if (state.cue >= doc().lengthTicks) state.cue = 0;
     state.playing = true;
-    start(state.cue >= doc().lengthTicks ? 0 : state.cue);
+    start(state.cue);
   }
 
   function halt() {
-    state.cue = Math.floor(position());
     state.playing = false;
     window.clearInterval(timer);
     timer = undefined;
