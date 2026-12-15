@@ -222,13 +222,19 @@ Legato and matching it against the sample:
 
 - A chromatic note (bit 7 set) that comes while the pad still sounds does not restart the sample, even if
   the two notes do not overlap. The sample plays on from where it is, at the new pitch.
-- The pitch changes 58–62 ms after the note's tick, in 2 ms at most (0 → +3, 0 → +12). So the
-  portamento in the manual is not audible in a pattern as a slide; playing by hand was not measured.
+- The pitch jumps, in 2 ms at most, for steps of 2 to 24 semitones, up and down. There is no
+  slide in a bounced pattern.
+- Played by hand in chromatic mode (recorded over USB, 13 changes of 1 to 9 semitones, up and
+  down), the sample also plays on and the pitch changes within about 10 ms.
+- The jump comes late, and by a varying amount: 42–124 ms after the note's tick over eight jumps
+  (42, 57, 58, 62, 80, 86, 100, 124). The app uses a fixed 60 ms.
 - Once the sample has run out, the next note starts it again.
-- Four notes recorded on the unit with C13 on Legato are stored like any Mono note: bit 7 set,
-  nothing else marked. They did not overlap (gaps of 345–456 ticks), so how the unit records
-  overlapping Legato notes is still unseen.
-- Bit `0x40` of byte 2 is not a Legato mark: plain notes far from any other on the pad have it.
+- Four separate notes recorded on the unit with C13 on Legato (gaps of 345–456 ticks) are stored
+  like any Mono note: bit 7 set, nothing else marked.
+- Three overlapping Legato notes recorded on the unit have bit 7 set, gates that overlap, and bit
+  `0x40` of byte 2 set on all three. The bit does not cause a slide: the pattern bounced as
+  recorded, and a copy with the bit cleared, both jump. Notes written with the bit over wide steps
+  jump too. Plain notes far from any other on the pad also have it, so its meaning is still unknown.
 
 ## Playing a pitch live
 
