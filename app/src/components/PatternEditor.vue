@@ -26,7 +26,9 @@ import {
 import { createMidiSink, fanOut } from "../pattern/midi";
 import { createTransport, type NoteSink } from "../pattern/transport";
 import { clipboard, savePattern, saving } from "../pattern/session";
-import { store } from "../store";
+import { editBlock, handleError, setPadParam, store } from "../store";
+import { api, type PadDetail } from "../api";
+import { playMs } from "../playRate";
 
 const props = defineProps<{ model: PatternModel }>();
 
@@ -180,8 +182,88 @@ const addPad = ref("");
 watch(addPad, (v) => {
   if (v === "") return;
   commit(addRow(doc.value, Number(v)));
+  picked.value = Number(v);
   addPad.value = "";
 });
+
+// ---- The picked pad, and how long pads ring ----
+
+/** Details of the pads with a row, read from the unit when the row first shows, and again
+ * whenever the pad list is (a refresh, another project). */
+const details = reactive(new Map<number, PadDetail>());
+const asked = new Set<number>();
+let padsRead: unknown = null;
+watch(
+  () => [doc.value.rows, store.pads, store.connected] as const,
+  async ([rows, pads, connected]) => {
+    if (pads !== padsRead || !connected) {
+      padsRead = pads;
+      asked.clear();
+      details.clear();
+    }
+    if (!connected) return;
+    for (const row of rows) {
+      if (asked.has(row) || !pads[row]?.hasSample) continue;
+      asked.add(row);
+      try {
+        const detail = await api.padDetail(row);
+        if (padsRead !== pads) return;
+        details.set(row, detail);
+      } catch (e) {
+        asked.delete(row);
+        return handleError(e);
+      }
+    }
+  },
+  { immediate: true },
+);
+
+const gateOf = (row: number) => details.get(row)?.params.find((p) => p.name === "gate")?.value;
+
+const picked = ref<number | null>(null);
+/** The row last clicked, or the first one. */
+const active = computed(() => {
+  const rows = doc.value.rows;
+  return picked.value !== null && rows.includes(picked.value) ? picked.value : (rows[0] ?? null);
+});
+const gateBlock = computed(() => {
+  if (active.value === null) return "Add a pad first";
+  if (!store.pads[active.value]?.hasSample) return "This pad holds no sample";
+  return editBlock(active.value) ?? (gateOf(active.value) === undefined ? "Reading the pad…" : null);
+});
+
+async function setGate(e: Event) {
+  const input = e.target as HTMLInputElement;
+  // Space should play again, not flip the switch.
+  root.value?.focus({ preventScroll: true });
+  const row = active.value;
+  if (row === null) return;
+  const detail = await setPadParam(row, "gate", input.checked ? 1 : 0);
+  if (detail) details.set(row, detail);
+  else input.checked = gateOf(row) === 1;
+}
+
+/** Ticks each Gate-off pad sounds for at the tempo here; Gate-on pads follow their notes. */
+const ring = computed(() => {
+  const ticksPerMs = (transport.state.bpm * PPQ) / 60_000;
+  const map = new Map<number, number>();
+  for (const [row, d] of details) if (d.sample && gateOf(row) === 0) map.set(row, playMs(d) * ticksPerMs);
+  return map;
+});
+const ringText = computed(() => {
+  const d = active.value === null ? undefined : details.get(active.value);
+  if (!d?.sample || gateOf(d.index) !== 0) return "";
+  const ms = playMs(d);
+  return Number.isFinite(ms) ? `rings ${(ms / 1000).toFixed(1)} s` : "loops";
+});
+
+// ---- Full window ----
+
+const expanded = ref(false);
+function toggleExpanded() {
+  expanded.value = !expanded.value;
+  root.value?.focus({ preventScroll: true });
+}
 
 // ---- Editing selection ----
 
@@ -262,7 +344,10 @@ function onKey(e: KeyboardEvent) {
     if (props.model.dirty) save();
   }
   else if (key === "delete" || key === "backspace") deleteSelected();
-  else if (key === "escape") select(new Set());
+  else if (key === "escape") {
+    if (selection.value.size || !expanded.value) select(new Set());
+    else toggleExpanded();
+  } else if (key === "f" && !mod) toggleExpanded();
   else if (key === "home") transport.seek(0);
   else if (key === "arrowleft" || key === "arrowright") {
     const step = (e.shiftKey ? ticksPerBar(doc.value) : view.grid) * (key === "arrowleft" ? -1 : 1);
@@ -296,8 +381,9 @@ const editorView = reactive({
 </script>
 
 <template>
-  <div ref="root" class="editor" tabindex="0" @keydown="onKey" @pointerdown="takeFocus">
+  <div ref="root" class="editor" :class="{ expanded }" tabindex="0" @keydown="onKey" @pointerdown="takeFocus">
     <div class="toolbar">
+      <span v-if="expanded" class="slot mono">{{ padLabel(model.slot) }}</span>
       <div class="segmented">
         <button :class="{ on: view.mode === 'grid' }" title="Click steps on and off" @click="view.mode = 'grid'">Step grid</button>
         <button :class="{ on: view.mode === 'roll' }" title="Move, stretch and select notes" @click="view.mode = 'roll'">Piano roll</button>
@@ -338,6 +424,10 @@ const editorView = reactive({
 
       <div class="spacer" />
 
+      <button :title="expanded ? 'Back to the normal size (F or Esc)' : 'Fill the window (F)'" @click="toggleExpanded">
+        <Icon :name="expanded ? 'collapse' : 'expand'" :size="14" />
+        {{ expanded ? "Shrink" : "Expand" }}
+      </button>
       <button class="ghost" :disabled="!model.dirty || model.isNew" title="Back to the pattern as last read or saved" @click="model.revert()">Revert</button>
       <button
         class="primary"
@@ -398,6 +488,19 @@ const editorView = reactive({
         </select>
       </label>
 
+      <label
+        v-if="active !== null"
+        class="field"
+        :title="gateBlock ?? `Gate on: ${padLabel(active)} stops when its note ends. Off: the sample plays out. Changes the pad on the SP-404MKII, for every pattern. Click a row to pick its pad.`"
+      >
+        <span class="label">Gate</span>
+        <span class="mono picked">{{ padLabel(active) }}</span>
+        <span class="switch">
+          <input type="checkbox" :checked="gateOf(active) === 1" :disabled="!!gateBlock" @change="setGate" /><span />
+        </span>
+        <span class="muted count">{{ ringText }}</span>
+      </label>
+
       <div class="spacer" />
       <span class="muted count">
         {{ noteCount }} {{ noteCount === 1 ? "note" : "notes" }}<template v-if="selection.size">, {{ selection.size }} selected</template>
@@ -416,6 +519,10 @@ const editorView = reactive({
       :cue="transport.state.cue"
       :position="transport.position"
       :lit="lit"
+      :active="active"
+      :ring="ring"
+      :fill="expanded"
+      @activate="picked = $event"
       @commit="commit"
       @select="select"
       @seek="seek"
@@ -428,7 +535,7 @@ const editorView = reactive({
       <template v-if="view.mode === 'grid'">Click or drag across steps to turn them on and off.</template>
       <template v-else>
         Click to add a note; drag to move, drag its end to stretch, Ctrl-drag to copy. Drag on empty space to
-        select. Right-click or Delete removes.
+        select. Right-click or Delete removes. A faint tail shows how long a Gate-off pad rings.
       </template>
       Drag the velocity bars up and down. Click the ruler to move the playhead.
     </p>
@@ -441,6 +548,24 @@ const editorView = reactive({
   flex-direction: column;
   gap: 10px;
   outline: none;
+}
+
+.editor.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  padding: 14px;
+  background: var(--panel);
+}
+
+.slot {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--teal);
+}
+
+.picked {
+  color: var(--teal);
 }
 
 .toolbar {

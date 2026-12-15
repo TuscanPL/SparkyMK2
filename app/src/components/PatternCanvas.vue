@@ -36,6 +36,12 @@ const props = defineProps<{
   position: () => number;
   /** Rows whose pad is sounding, lit for a moment. */
   lit: ReadonlySet<number>;
+  /** The pad picked for the toolbar's Gate switch. */
+  active: number | null;
+  /** How long a hit sounds on each Gate-off pad, in ticks, whatever its note's length. */
+  ring: ReadonlyMap<number, number>;
+  /** Take the height given, with rows as tall as fit, instead of the rows' own height. */
+  fill: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -43,11 +49,15 @@ const emit = defineEmits<{
   select: [ids: Set<number>];
   seek: [tick: number];
   audition: [row: number];
+  activate: [row: number];
   removeRow: [row: number];
 }>();
 
 const RULER = 22;
-const ROW = 24;
+/** Row height, and its range when the rows share out a filled window. */
+const ROW_NORMAL = 24;
+const ROW_FILL_MIN = 30;
+const ROW_FILL_MAX = 72;
 const VEL_GAP = 8;
 const VEL = 72;
 const BAR_H = 8;
@@ -61,7 +71,14 @@ const width = ref(600);
 let observer: ResizeObserver | undefined;
 
 const rows = computed(() => props.doc.rows);
-const rowsHeight = computed(() => rows.value.length * ROW);
+const roll = ref<HTMLDivElement | null>(null);
+const rollHeight = ref(0);
+const rowH = computed(() => {
+  if (!props.fill || !rows.value.length) return ROW_NORMAL;
+  const room = rollHeight.value - RULER - VEL_GAP - VEL - BAR_H;
+  return Math.min(ROW_FILL_MAX, Math.max(ROW_FILL_MIN, Math.floor(room / rows.value.length)));
+});
+const rowsHeight = computed(() => rows.value.length * rowH.value);
 const velTop = computed(() => RULER + rowsHeight.value + VEL_GAP);
 const height = computed(() => velTop.value + VEL + BAR_H);
 
@@ -130,7 +147,7 @@ function local(e: PointerEvent | MouseEvent | WheelEvent) {
 }
 
 const rowAt = (y: number) => {
-  const r = Math.floor((y - RULER) / ROW);
+  const r = Math.floor((y - RULER) / rowH.value);
   return y >= RULER && r >= 0 && r < rows.value.length ? r : -1;
 };
 
@@ -138,7 +155,7 @@ function noteRect(n: PatternNote) {
   const r = rows.value.indexOf(padIndex(n));
   const x = xOf(n.tick);
   const w = Math.max(3, n.length * pxPerTick());
-  return { x, y: RULER + r * ROW + 3, w, h: ROW - 6 };
+  return { x, y: RULER + r * rowH.value + 3, w, h: rowH.value - 6 };
 }
 
 /** The note under a point in the roll, the latest-starting one when they overlap. */
@@ -190,6 +207,7 @@ function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   const { x, y } = local(e);
   const el = canvas.value!;
+  if (rowAt(y) >= 0) emit("activate", rows.value[rowAt(y)]);
   if (y < RULER) {
     drag = { kind: "seek" };
     emit("seek", Math.max(0, snapTick(tickOf(x), e)));
@@ -271,8 +289,8 @@ function onPointerMove(e: PointerEvent) {
     d.y1 = y;
     const t0 = tickOf(Math.min(d.x0, d.x1));
     const t1 = tickOf(Math.max(d.x0, d.x1));
-    const r0 = Math.floor((Math.min(d.y0, d.y1) - RULER) / ROW);
-    const r1 = Math.floor((Math.max(d.y0, d.y1) - RULER) / ROW);
+    const r0 = Math.floor((Math.min(d.y0, d.y1) - RULER) / rowH.value);
+    const r1 = Math.floor((Math.max(d.y0, d.y1) - RULER) / rowH.value);
     const ids = new Set(d.keep);
     for (const n of props.doc.notes) {
       const r = rows.value.indexOf(padIndex(n));
@@ -306,7 +324,7 @@ function dragged(d: Extract<Drag, { kind: "move" | "resize" }>, x: number, y: nu
   const maxTick = Math.max(...notes.map((n) => n.tick));
   delta = Math.min(Math.max(delta, -minTick), d.base.lengthTicks - 1 - maxTick);
   const rowIx = notes.map((n) => rows.value.indexOf(padIndex(n)));
-  let dr = Math.round((y - d.y0) / ROW);
+  let dr = Math.round((y - d.y0) / rowH.value);
   dr = Math.min(Math.max(dr, -Math.min(...rowIx)), rows.value.length - 1 - Math.max(...rowIx));
   if (!delta && !dr) return d.base;
   const moved = (n: PatternNote, i: number) => ({ ...fromPadIndex(rows.value[rowIx[i] + dr]), tick: n.tick + delta });
@@ -453,6 +471,37 @@ function alpha(velocity: number) {
   return 0.3 + (velocity / 127) * 0.7;
 }
 
+/**
+ * How long Gate-off pads sound past their notes: up to the end of the sample, the next
+ * hit on the pad, or the end of the pattern. A line marks where a sample plays out.
+ */
+function drawTails(ctx: CanvasRenderingContext2D, doc: PatternDoc, t0: number, t1: number, rowIx: Map<number, number>, c: Colors) {
+  const next = new Map<number, number>();
+  for (let i = doc.notes.length - 1; i >= 0; i--) {
+    const n = doc.notes[i];
+    const pad = padIndex(n);
+    const ring = props.ring.get(pad);
+    const r = rowIx.get(pad);
+    if (ring === undefined || r === undefined) continue;
+    const cut = next.get(pad) ?? doc.lengthTicks;
+    next.set(pad, n.tick);
+    const end = Math.min(n.tick + ring, cut);
+    if (n.tick > t1 || end < t0) continue;
+    const on = props.selection.has(n.id);
+    const y = RULER + r * rowH.value + 3;
+    const x0 = xOf(Math.min(n.tick + n.length, end));
+    const x1 = xOf(end);
+    ctx.fillStyle = on ? c.accent : c.teal;
+    ctx.globalAlpha = 0.2;
+    ctx.fillRect(x0, y, x1 - x0, rowH.value - 6);
+    if (end < cut) {
+      ctx.globalAlpha = 0.8;
+      ctx.fillRect(x1 - 1, y, 1.5, rowH.value - 6);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Colors) {
   const doc = shown();
   const len = doc.lengthTicks;
@@ -469,7 +518,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   for (let r = 0; r < rowCount; r++) {
     if (r % 2) {
       ctx.fillStyle = "rgba(255,255,255,0.02)";
-      ctx.fillRect(0, RULER + r * ROW, w, ROW);
+      ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value);
     }
   }
   // Past the end of the pattern.
@@ -513,7 +562,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
     const s1 = Math.min(Math.ceil(len / props.grid), Math.ceil(t1 / props.grid));
     const gap = stepPx >= 8 ? 2 : stepPx >= 4 ? 1 : 0;
     for (let r = 0; r < rowCount; r++) {
-      const y = RULER + r * ROW + 3;
+      const y = RULER + r * rowH.value + 3;
       for (let s = s0; s < s1; s++) {
         const x = xOf(s * props.grid);
         const cw = Math.min(stepPx, xOf(len) - x) - gap;
@@ -525,28 +574,29 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
           // Every other beat a shade lighter, so the steps are easy to count.
           ctx.fillStyle = Math.floor((s * props.grid) / PPQ) % 2 ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.085)";
         }
-        ctx.fillRect(x + gap / 2, y, Math.max(1, cw), ROW - 6);
+        ctx.fillRect(x + gap / 2, y, Math.max(1, cw), rowH.value - 6);
         ctx.globalAlpha = 1;
       }
     }
   } else {
+    drawTails(ctx, doc, t0, t1, rowIx, c);
     for (const n of doc.notes) {
       if (n.tick > t1 || n.tick + n.length < t0) continue;
       const r = rowIx.get(padIndex(n));
       if (r === undefined) continue;
       const x = xOf(n.tick);
       const nw = Math.max(3, n.length * ppt);
-      const y = RULER + r * ROW + 3;
+      const y = RULER + r * rowH.value + 3;
       const on = sel.has(n.id);
       ctx.globalAlpha = alpha(n.velocity);
       ctx.fillStyle = on ? c.accent : c.teal;
-      ctx.fillRect(x, y, nw, ROW - 6);
+      ctx.fillRect(x, y, nw, rowH.value - 6);
       ctx.globalAlpha = 1;
       ctx.fillStyle = on ? "#1b1405" : "rgba(13,14,17,0.55)";
-      ctx.fillRect(x, y, Math.min(2, nw), ROW - 6);
+      ctx.fillRect(x, y, Math.min(2, nw), rowH.value - 6);
       if (on) {
         ctx.strokeStyle = c.accent;
-        ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, ROW - 7);
+        ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, rowH.value - 7);
       }
     }
   }
@@ -672,10 +722,12 @@ defineExpose({ zoomBy, fit, zoomed, reveal });
 onMounted(() => {
   observer = new ResizeObserver(() => {
     width.value = Math.max(1, wrap.value?.clientWidth ?? 1);
+    rollHeight.value = roll.value?.clientHeight ?? 0;
     clampScroll();
     schedule();
   });
   if (wrap.value) observer.observe(wrap.value);
+  if (roll.value) observer.observe(roll.value);
   width.value = Math.max(1, wrap.value?.clientWidth ?? 1);
   draw();
 });
@@ -684,7 +736,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame);
 });
 watch(
-  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, height.value],
+  () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, height.value],
   () => {
     clampScroll();
     schedule();
@@ -702,17 +754,17 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 </script>
 
 <template>
-  <div class="roll">
+  <div ref="roll" class="roll" :class="{ fill }">
     <div class="labels">
       <div class="label-ruler" :style="{ height: `${RULER}px` }" />
       <div
         v-for="row in rows"
         :key="row"
         class="row-label"
-        :class="{ lit: lit.has(row) }"
-        :style="{ height: `${ROW}px` }"
+        :class="{ lit: lit.has(row), active: active === row }"
+        :style="{ height: `${rowH}px` }"
         :title="`${padLabel(row)} ${sampleName(row)} — click to hear it on the SP-404MKII`"
-        @click="emit('audition', row)"
+        @click="emit('activate', row), emit('audition', row)"
       >
         <span class="pad mono">{{ padLabel(row) }}</span>
         <span class="name">{{ sampleName(row) }}</span>
@@ -746,6 +798,12 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
   background: #0d0e11;
 }
 
+.roll.fill {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
 .labels {
   flex: none;
   width: 150px;
@@ -773,6 +831,14 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 
 .row-label:hover {
   background: var(--panel-2);
+}
+
+.row-label.active {
+  background: var(--panel-2);
+}
+
+.row-label.active .name {
+  color: var(--text);
 }
 
 .row-label.lit {

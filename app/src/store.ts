@@ -856,10 +856,12 @@ export function applyPad(state: PadState) {
   store.detailRevision++;
 }
 
+/** The pad's details read back after the change, or undefined when it failed. */
 export async function setPadParam(index: number, name: string, value: number) {
   const state = await edit(() => api.setPadParam(index, name, value));
   if (state) applyPad(state);
   else resyncDetail();
+  return state?.detail;
 }
 
 /** Give controls a fresh copy of the details, so drafts snap back after a failed edit. */
