@@ -59,7 +59,7 @@ function onProject(event: Event) {
 
     <div class="spacer" />
 
-    <template v-if="store.connected && store.status">
+    <div v-if="store.connected && store.status" class="status">
       <label class="project">
         <span class="label">Project</span>
         <select :value="store.status.project" :disabled="store.switchingProject" @change="onProject">
@@ -99,17 +99,18 @@ function onProject(event: Event) {
         <span class="mono">{{ store.status.port }}</span>
         <button class="ghost small" @click="disconnect">Disconnect</button>
       </div>
-    </template>
+    </div>
   </header>
 </template>
 
 <style scoped>
 .topbar {
-  height: 52px;
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 0 14px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 6px 14px;
   white-space: nowrap;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
@@ -154,6 +155,15 @@ function onProject(event: Event) {
 
 .spacer {
   flex: 1;
+}
+
+/* Project, readouts and device: one group, so when the window is too narrow for one row
+   it moves to a second row whole rather than being cut off. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
 }
 
 .monitor {
@@ -225,21 +235,49 @@ function onProject(event: Event) {
   font-size: 12px;
 }
 
-/* Tiling window managers often open the window narrower than its minimum size. */
-@media (max-width: 1180px) {
+/* Narrower windows (tiling window managers give out all sorts of sizes) drop the least
+   needed parts first: the port name, then the free space, then labels the icons stand in
+   for, then the tempo. Below about 800px the status group wraps to a second row. */
+@media (max-width: 1400px) {
   .device .mono,
   .project .label {
     display: none;
   }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1200px) {
   .readout.free {
     display: none;
   }
 
   .project select {
     width: 160px;
+  }
+}
+
+@media (max-width: 1120px) {
+  .topbar,
+  .status {
+    column-gap: 12px;
+  }
+
+  .brand span,
+  .monitor .label {
+    display: none;
+  }
+
+  .tabs button {
+    padding: 5px 9px;
+  }
+
+  .project select {
+    width: 140px;
+  }
+}
+
+@media (max-width: 880px) {
+  .readout {
+    display: none;
   }
 }
 </style>

@@ -681,6 +681,21 @@ async function putBackOriginal() {
   gap: 14px;
 }
 
+/* Too narrow for three columns: the image settings go below the canvas, and the editor
+   scrolls. */
+@media (max-width: 900px) {
+  .editor {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(460px, 1fr) auto;
+    overflow: auto;
+  }
+
+  .side {
+    grid-column: 1 / -1;
+    overflow: visible;
+  }
+}
+
 .loading {
   display: flex;
   align-items: center;

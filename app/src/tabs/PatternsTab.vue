@@ -136,7 +136,7 @@ watch(
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(360px, 440px) 1fr;
+  grid-template-columns: minmax(240px, min(440px, 45%)) minmax(0, 1fr);
   gap: 14px;
 }
 

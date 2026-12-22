@@ -490,7 +490,8 @@ async function commitChops(points: number[]) {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(340px, 420px) 1fr;
+  /* The pads take up to 40% of a narrow window, so the sample's side keeps room. */
+  grid-template-columns: minmax(240px, min(420px, 40%)) minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -674,6 +675,7 @@ label.row:first-of-type {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -689,6 +691,7 @@ label.row:first-of-type {
 .wave-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -700,8 +703,12 @@ label.row:first-of-type {
 .points {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(max-content, 1fr));
   gap: 10px;
+}
+
+.points .mono {
+  white-space: nowrap;
 }
 
 .points div {
@@ -713,7 +720,7 @@ label.row:first-of-type {
 .groups {
   display: grid;
   /* Wide enough that a group never squeezes the trigger checkboxes onto two lines. */
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   gap: 10px;
 }
 

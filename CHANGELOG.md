@@ -5,6 +5,14 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Fixed
+
+- In a window narrower than 1024 pixels, as tiling window managers often make it, the
+  right side of the app was cut off. The window can now be as small as 640 × 480: the top
+  bar drops its least needed parts and then wraps, the Samples and Patterns tabs give the
+  pads less room, buttons wrap, and the Screens tab puts its image settings below the
+  canvas.
+
 ## [0.7.3] - 2026-10-04
 
 ### Fixed
