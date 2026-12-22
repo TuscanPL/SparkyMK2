@@ -216,6 +216,6 @@ watch(
   font-size: 12px;
   background: var(--teal-soft);
   color: var(--teal);
-  border: 1px solid rgba(69, 212, 184, 0.35);
+  border: 1px solid color-mix(in srgb, var(--teal) 35%, transparent);
 }
 </style>

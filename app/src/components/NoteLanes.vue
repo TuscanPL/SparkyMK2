@@ -67,7 +67,7 @@ const x = (tick: number) => (tick / length.value) * 1000;
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
-  background: #0d0e11;
+  background: var(--well-deep);
 }
 
 .labels {

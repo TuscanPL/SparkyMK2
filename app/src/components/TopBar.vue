@@ -113,7 +113,7 @@ function onProject(event: Event) {
   white-space: nowrap;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  background: #14161a;
+  background: var(--bar);
 }
 
 .brand {
@@ -217,7 +217,7 @@ function onProject(event: Event) {
   height: 8px;
   border-radius: 50%;
   background: var(--ok);
-  box-shadow: 0 0 8px rgba(95, 211, 138, 0.6);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 60%, transparent);
 }
 
 .small {

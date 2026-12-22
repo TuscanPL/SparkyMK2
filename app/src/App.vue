@@ -77,8 +77,8 @@ main {
 .banner {
   padding: 7px 14px;
   font-size: 13px;
-  color: #ffd699;
-  background: rgba(255, 173, 51, 0.1);
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   border-bottom: 1px solid var(--accent-line);
 }
 

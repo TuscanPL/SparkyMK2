@@ -165,12 +165,12 @@ function drawLayer(wf: Waveform, width: number, height: number, from: number, to
   }
 }
 
-type Colors = { line: string; faint: string; accent: string; teal: string; text: string; mono: string };
+type Colors = { bg: string; line: string; faint: string; accent: string; teal: string; text: string; mono: string };
 
 function readColors(): Colors {
   const style = getComputedStyle(document.documentElement);
   const v = (name: string) => style.getPropertyValue(name).trim();
-  return { line: v("--line"), faint: v("--faint"), accent: v("--accent"), teal: v("--teal"), text: v("--text"), mono: v("--mono") };
+  return { bg: v("--bg"), line: v("--line"), faint: v("--faint"), accent: v("--accent"), teal: v("--teal"), text: v("--text"), mono: v("--mono") };
 }
 
 let frame = 0;
@@ -212,8 +212,9 @@ function draw() {
   if (!m) return;
   const font = `${11 * dpr}px ${css("--mono")}`;
   // Label rows: 0 = top, 1 = below it (so L doesn't cover S), 2 = bottom.
-  const line = (x: number, color: string, label: string, dashed = false, row = 0) => {
+  const line = (x: number, color: string, label: string, dashed = false, row = 0, alpha = 1) => {
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = dpr;
     if (dashed) ctx.setLineDash([4 * dpr, 3 * dpr]);
@@ -227,13 +228,16 @@ function draw() {
     const w = ctx.measureText(label).width + 8 * dpr;
     const lx = Math.min(Math.max(0, x - w / 2), width - w);
     const ly = row === 2 ? height - 16 * dpr : row * 18 * dpr;
+    ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     ctx.fillRect(lx, ly, w, 16 * dpr);
-    ctx.fillStyle = "#111215";
+    ctx.restore();
+    ctx.fillStyle = css("--bg");
     ctx.fillText(label, lx + 4 * dpr, ly + 12 * dpr);
   };
 
-  m.chops.forEach((frame, i) => line(toX(frame), "rgba(231,232,236,0.55)", String(i + 1), false, 2));
+  m.chops.forEach((frame, i) => line(toX(frame), css("--text"), String(i + 1), false, 2, 0.55));
   line(toX(m.loopTop), css("--teal"), "L", true, 1);
   line(start, css("--accent"), "S");
   line(end, css("--accent"), "E");
@@ -278,10 +282,13 @@ function draw() {
   // Where the zoomed view sits in the whole sample.
   if (view.value) {
     const total = wf.frames;
-    ctx.fillStyle = "rgba(231,232,236,0.12)";
+    ctx.save();
+    ctx.fillStyle = css("--text");
+    ctx.globalAlpha = 0.12;
     ctx.fillRect(0, height - 3 * dpr, width, 3 * dpr);
-    ctx.fillStyle = "rgba(231,232,236,0.6)";
+    ctx.globalAlpha = 0.6;
     ctx.fillRect((v.from / total) * width, height - 3 * dpr, Math.max(2 * dpr, (span / total) * width), 3 * dpr);
+    ctx.restore();
   }
 }
 
@@ -513,7 +520,7 @@ watch(() => props.playhead, schedule);
   height: 190px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: #0d0e11;
+  background: var(--well-deep);
   overflow: hidden;
 }
 
@@ -532,6 +539,6 @@ canvas {
   justify-content: center;
   gap: 10px;
   color: var(--muted);
-  background: rgba(13, 14, 17, 0.6);
+  background: color-mix(in srgb, var(--well-deep) 60%, transparent);
 }
 </style>
