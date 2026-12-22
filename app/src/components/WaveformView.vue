@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { THEME_CHANGED } from "../theme";
 import type { SampleInfo, Waveform } from "../api";
 
 type Marker = "start" | "end" | "loopTop";
@@ -473,10 +474,12 @@ defineExpose({ reset, zoom, fit, zoomed });
 onMounted(() => {
   observer = new ResizeObserver(schedule);
   if (canvas.value) observer.observe(canvas.value);
+  window.addEventListener(THEME_CHANGED, schedule);
   draw();
 });
 onBeforeUnmount(() => {
   observer?.disconnect();
+  window.removeEventListener(THEME_CHANGED, schedule);
   cancelAnimationFrame(frame);
 });
 watch(

@@ -91,6 +91,8 @@ Feature-by-feature progress against the official app is tracked in
 - Back up a whole project to the computer, the same files the official app exports, and
   restore a backup into the current project.
 - Clear a project, or one bank of it: samples, patterns, screen images, settings.
+- Change the app's colours with a theme file, or follow the desktop theme on Omarchy
+  (see [docs/themes.md](docs/themes.md)).
 
 ### Command line and offline tools
 
@@ -262,10 +264,11 @@ crates/sp404-device    USB serial connection (0582:02E7, 921600 baud)
 crates/sp404-dsp       tempo and key detection
 crates/sp404-cli       the `sp404` command-line tool
 app/                   desktop app: Vue frontend, Tauri backend in app/src-tauri
-packaging/             Arch and AUR packages, launcher entry, udev rule
+packaging/             Arch and AUR packages, launcher entry, udev rule, Omarchy theme
 scripts/release.sh     prepares a release (see docs/releasing.md)
 docs/re/               protocol and file-format specification
 docs/parity.md         feature checklist against the official app
+docs/themes.md         custom colours and the Omarchy theme
 tools/                 Windows capture and analysis scripts used for reverse engineering
 ```
 

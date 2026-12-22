@@ -8,6 +8,7 @@ mod files;
 mod library;
 mod logging;
 mod screens;
+mod theme;
 
 use std::sync::{Arc, Mutex};
 
@@ -102,6 +103,7 @@ pub fn run() {
             app.manage(audio::Player::new(app.handle().clone()));
             app.manage(Mutex::new(audio::SoundCache::new()));
             app.manage(audio::Monitor::new());
+            theme::watch(app.handle().clone());
             log::info!("SparkyMK2 {} started", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
@@ -175,6 +177,7 @@ pub fn run() {
             logging::set_logging,
             logging::log_ui,
             logging::open_log_folder,
+            theme::user_theme,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SparkyMK2")
