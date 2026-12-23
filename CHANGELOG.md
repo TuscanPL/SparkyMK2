@@ -5,6 +5,13 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Fixed
+
+- On the Samples tab, Space plays and stops the selected pad wherever the focus is. Before,
+  it only did so after Preview had been clicked, and otherwise pressed whichever button had
+  the focus (Truncate, Delete, zoom). Text fields, the sound browser and dialogs keep Space
+  for themselves.
+
 ## [0.7.3] - 2026-10-04
 
 ### Fixed
