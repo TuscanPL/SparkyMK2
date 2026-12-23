@@ -356,7 +356,7 @@ export const api = {
   moveSample: (from: number, to: number, exchange: boolean) =>
     invoke<void>("move_sample", { from, to, exchange }),
   setBpmOnPads: (pads: number[], value: number) => invoke<number>("set_bpm_on_pads", { pads, value }),
-  swapBanks: (a: number, b: number) => invoke<void>("swap_banks", { a, b }),
+  swapBanks: (a: number, b: number) => invoke<Status>("swap_banks", { a, b }),
   importAudio: (pad: number, path: string, detectBpm: boolean, bpmRange: number) =>
     invoke<ImportResult>("import_audio", { pad, path, detectBpm, bpmRange }),
   importFromDevice: (pad: number, volume: Volume, remote: string, detectBpm: boolean, bpmRange: number) =>
