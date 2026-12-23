@@ -158,6 +158,29 @@ const sounding = computed(() => previewing.value !== null || soundingOnDevice.va
 // Picking another pad or leaving the tab ends the preview, as Stop does.
 watch(index, stopPreview);
 
+/** A pad clicked with "Play a pad when you click it" on, waiting for its details to load. */
+let playWhenShown: number | null = null;
+
+/** Select the clicked pad and, with the setting on, play it too: clicking it again plays
+ * it again, like hitting it on the unit. */
+function clickPad(pad: number) {
+  playWhenShown = store.prefs.previewOnClick ? pad : null;
+  if (pad === index.value && detail.value?.index === pad) playShown();
+  else void selectPad(pad);
+}
+
+/** Play the clicked pad once its details are in, without waiting for the waveform. */
+async function playShown() {
+  const d = detail.value;
+  if (playWhenShown === null || d?.index !== playWhenShown) return;
+  playWhenShown = null;
+  if (!d.sample) return;
+  if (previewing.value !== null) await stopPreview();
+  await preview();
+}
+
+watch(detail, playShown);
+
 /** Frame the shown pad has reached while it sounds, whether started here or on the unit. */
 const playhead = ref<number | null>(null);
 let playheadFrame = 0;
@@ -279,7 +302,7 @@ async function commitChops(points: number[]) {
           :working="store.working"
           :playing="store.playingPad"
           droppable
-          @select="selectPad"
+          @select="clickPad"
           @press="pressPad"
         >
           <template #default="{ index: i }">
@@ -376,7 +399,7 @@ async function commitChops(points: number[]) {
             </div>
             <span v-if="store.detailLoading || busy" class="status muted"><span class="spinner" />{{ busy }}</span>
             <div v-if="detail?.sample" class="actions">
-              <button :title="sounding ? 'Stop the pad' : 'Play the pad on the device'" @click="preview">
+              <button class="play" :title="sounding ? 'Stop the pad' : 'Play the pad on the device'" @click="preview">
                 <Icon :name="sounding ? 'stop' : 'play'" :size="14" />
                 {{ sounding ? "Stop" : "Preview" }}
               </button>
@@ -675,6 +698,12 @@ label.row:first-of-type {
 .actions {
   display: flex;
   gap: 6px;
+}
+
+/* Preview and Stop take the same room, so the header doesn't shift as pads play. */
+.actions .play {
+  min-width: 96px;
+  justify-content: center;
 }
 
 .notice {

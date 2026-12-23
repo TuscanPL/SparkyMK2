@@ -359,6 +359,19 @@ async function commitVolume(letter: string, current: number) {
       <div class="label">App <span v-if="version" class="muted version">SparkyMK2 {{ version }}</span></div>
       <label class="pref">
         <span class="switch">
+          <input v-model="store.prefs.previewOnClick" type="checkbox" @change="savePrefs" />
+          <span />
+        </span>
+        <span>
+          Play a pad when you click it
+          <span class="muted hint">
+            On the Samples tab, clicking a pad with a sample plays it on the SP-404MKII, as Preview does.
+            Click it again to play it from the start; clicking another pad or Stop ends it.
+          </span>
+        </span>
+      </label>
+      <label class="pref">
+        <span class="switch">
           <input v-model="store.prefs.preloadFolders" type="checkbox" @change="savePrefs" />
           <span />
         </span>
