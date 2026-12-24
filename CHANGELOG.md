@@ -9,6 +9,12 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 - Swapping two banks in Settings now swaps their tempo and volume too, so a kit keeps the
   tempo it was made at. Before, both stayed with the bank letter.
+### Fixed
+
+- On the Samples tab, Space plays and stops the selected pad wherever the focus is. Before,
+  it only did so after Preview had been clicked, and otherwise pressed whichever button had
+  the focus (Truncate, Delete, zoom). Text fields, the sound browser and dialogs keep Space
+  for themselves.
 
 ## [0.7.3] - 2026-10-04
 

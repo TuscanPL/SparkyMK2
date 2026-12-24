@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import BankStrip from "../components/BankStrip.vue";
 import EditableName from "../components/EditableName.vue";
 import Icon from "../components/Icon.vue";
@@ -223,6 +223,30 @@ function followPlayhead() {
 watch(() => [store.playPosition, store.playingPad, detail.value], followPlayhead);
 onUnmounted(() => cancelAnimationFrame(playheadFrame));
 onUnmounted(stopPreview);
+
+/** Space plays or stops the shown pad, wherever the focus is, so it never presses a button
+ * that happens to have it (Truncate, Delete…) or only works once Preview has been clicked.
+ * Typing in a field, the sound browser (where Space plays the file under its cursor) and
+ * dialogs keep Space for themselves. */
+const OWN_SPACE = "input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable], .rows";
+
+function spaceKey(e: KeyboardEvent) {
+  if (e.key !== " " || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const target = e.target as HTMLElement | null;
+  if (store.dialog || document.querySelector('[aria-modal="true"]') || target?.closest?.(OWN_SPACE)) return;
+  // On keyup too: a focused button is pressed when Space is let go.
+  e.preventDefault();
+  if (e.type === "keydown" && !e.repeat) void preview();
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", spaceKey);
+  window.addEventListener("keyup", spaceKey);
+});
+onUnmounted(() => {
+  window.removeEventListener("keydown", spaceKey);
+  window.removeEventListener("keyup", spaceKey);
+});
 
 async function commitParam(name: string, value: number) {
   if (index.value !== null) await setPadParam(index.value, name, value);
