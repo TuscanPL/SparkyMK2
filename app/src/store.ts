@@ -102,6 +102,8 @@ export const store = reactive({
   dialog: null as Dialog | null,
   prefs: {
     detectBpm: savedPrefs.detectBpm ?? true,
+    /** Clicking a pad on the Samples tab also plays it, as Preview does. */
+    previewOnClick: (savedPrefs.previewOnClick ?? false) as boolean,
     importOpen: savedPrefs.importOpen ?? true,
     /** Fetch every sound in a folder as it opens, trading a slower open for instant browsing. */
     preloadFolders: savedPrefs.preloadFolders ?? false,

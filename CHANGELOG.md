@@ -15,6 +15,16 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
   it only did so after Preview had been clicked, and otherwise pressed whichever button had
   the focus (Truncate, Delete, zoom). Text fields, the sound browser and dialogs keep Space
   for themselves.
+### Added
+
+- Play a pad when you click it: a setting in Settings > App, off by default. With it on,
+  clicking a pad on the Samples tab plays it on the SP-404MKII as Preview does, and
+  clicking it again plays it from the start.
+
+### Fixed
+
+- The Preview button keeps its width when it turns into Stop, so the pad header no longer
+  shifts while a pad plays.
 
 ## [0.7.3] - 2026-10-04
 
