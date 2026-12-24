@@ -10,6 +10,7 @@ import PatternsTab from "./tabs/PatternsTab.vue";
 import FilesTab from "./tabs/FilesTab.vue";
 import SamplesTab from "./tabs/SamplesTab.vue";
 import ScreensTab from "./tabs/ScreensTab.vue";
+import LibraryTab from "./tabs/LibraryTab.vue";
 import SettingsTab from "./tabs/SettingsTab.vue";
 import { drag, listenForFileDrops } from "./drag";
 import { padLabel } from "./format";
@@ -43,6 +44,7 @@ watch(
       <SamplesTab v-else-if="store.tab === 'samples'" />
       <PatternsTab v-else-if="store.tab === 'patterns'" />
       <ScreensTab v-else-if="store.tab === 'screens'" />
+      <LibraryTab v-else-if="store.tab === 'library'" />
       <FilesTab v-else-if="store.tab === 'files'" />
       <SettingsTab v-else />
     </main>

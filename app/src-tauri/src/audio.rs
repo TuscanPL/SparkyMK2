@@ -26,7 +26,7 @@ pub struct Sound {
 const SOURCE_RATE: f64 = 48_000.0;
 
 impl Sound {
-    fn frames(&self) -> usize {
+    pub fn frames(&self) -> usize {
         self.samples.len() / usize::from(self.channels.max(1))
     }
 
@@ -112,7 +112,7 @@ pub fn outputs() -> Result<Vec<AudioOutput>, String> {
 
 /// The output to play on: the one asked for if it is still there; otherwise the system
 /// default, unless that is the SP-404MKII, in which case the first other output.
-fn pick_output(wanted: Option<&str>) -> Option<cpal::Device> {
+pub fn pick_output(wanted: Option<&str>) -> Option<cpal::Device> {
     let host = cpal::default_host();
     let devices: Vec<cpal::Device> = host.output_devices().map(|d| d.collect()).unwrap_or_default();
     if let Some(wanted) = wanted {
@@ -441,7 +441,7 @@ fn start_monitor(output: Option<&str>) -> Result<(cpal::Stream, cpal::Stream, St
 }
 
 /// The same stream with callbacks of [`MONITOR_BUFFER_MS`].
-fn small_buffers(mut config: cpal::StreamConfig) -> cpal::StreamConfig {
+pub fn small_buffers(mut config: cpal::StreamConfig) -> cpal::StreamConfig {
     config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate * MONITOR_BUFFER_MS / 1000);
     config
 }

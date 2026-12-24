@@ -213,12 +213,17 @@ impl Device {
     /// Cut off a pad that keeps sounding after [`Device::preview_stop`] because its Gate is
     /// off. Pressing it again only restarts it, and neither velocity 0 nor MIDI All Sound
     /// Off stops it, so Gate is switched on for one press and release, then off again.
-    /// Releasing with Gate on but no new press does not stop it either (fw 5.52).
+    /// Releasing with Gate on but no new press does not stop it either, and without the
+    /// gaps the unit sometimes misses the whole sequence (fw 5.52).
     pub fn halt_pad(&self, pad: PadIndex) -> Result<()> {
+        const GAP: Duration = Duration::from_millis(30);
         self.set_param(GATE, Target::Pad(pad), 1)?;
-        let pressed = self
-            .preview_start(pad)
-            .and_then(|()| self.preview_stop(pad));
+        std::thread::sleep(GAP);
+        let pressed = self.preview_start(pad).and_then(|()| {
+            std::thread::sleep(GAP);
+            self.preview_stop(pad)
+        });
+        std::thread::sleep(GAP);
         // Gate goes back off even when the press failed.
         let restored = self.set_param(GATE, Target::Pad(pad), 0);
         pressed.and(restored)

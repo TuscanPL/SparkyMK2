@@ -16,6 +16,7 @@ use crate::AppState;
 pub(crate) type CmdResult<T> = Result<T, String>;
 
 /// A failed device call. `Closed` means the link is gone, so the device is dropped.
+#[derive(Debug)]
 pub(crate) enum Failure {
     Device(sp404_device::Error),
     Other(String),
@@ -475,6 +476,11 @@ pub struct NoteDto {
     pad: u16,
     velocity: u8,
     length: u16,
+    /// Not shown, but sent back on save: the chromatic pitch value (0 for a plain note),
+    /// the note-off velocity and the high bits of byte 2.
+    pitch: u8,
+    off_velocity: u8,
+    flags: u8,
 }
 
 #[derive(Serialize)]
@@ -513,14 +519,21 @@ pub async fn pattern_detail(state: State<'_, AppState>, slot: u16) -> CmdResult<
                     pad,
                     velocity,
                     length,
-                    ..
+                    pitch,
+                    off_velocity,
+                    flags,
                 } => notes.push(NoteDto {
                     tick,
                     pad: pad.index(),
                     velocity,
                     length,
+                    pitch,
+                    off_velocity,
+                    flags,
                 }),
                 Event::Control { .. } => control_events += 1,
+                // Erased notes and markers: skipped on playback, so not shown.
+                Event::NoOp { .. } => {}
             }
         }
         let mut pads_used: Vec<u16> = notes.iter().map(|n| n.pad).collect();

@@ -1,12 +1,15 @@
 //! SparkyMK2 desktop app: Tauri commands over the `sp404-device` core.
 
 mod audio;
+mod banklib;
 mod commands;
 mod edit;
 mod export;
 mod files;
+mod keys;
 mod library;
 mod logging;
+mod midi;
 mod screens;
 
 use std::sync::{Arc, Mutex};
@@ -97,11 +100,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(midi::MidiOut::default())
         .setup(|app| {
             logging::init(app.handle());
             app.manage(audio::Player::new(app.handle().clone()));
             app.manage(Mutex::new(audio::SoundCache::new()));
             app.manage(audio::Monitor::new());
+            app.manage(keys::Keys::new());
             log::info!("SparkyMK2 {} started", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
@@ -134,6 +139,14 @@ pub fn run() {
             edit::set_global_param,
             edit::rename_project,
             edit::clear_project,
+            edit::pattern_save,
+            edit::chains,
+            edit::chain_save,
+            midi::midi_notes,
+            midi::midi_all_off,
+            midi::midi_cut,
+            keys::keys_notes,
+            keys::keys_off,
             screens::screens,
             screens::set_screen,
             screens::restore_screen,
@@ -169,6 +182,14 @@ pub fn run() {
             library::library_delete,
             library::library_import,
             library::library_export,
+            banklib::bank_library_default_dir,
+            banklib::bank_library_list,
+            banklib::bank_library_save,
+            banklib::bank_library_load,
+            banklib::bank_library_rename,
+            banklib::bank_library_delete,
+            banklib::bank_library_export,
+            banklib::bank_library_import,
             library::share_code,
             library::read_share_code,
             logging::logging_state,

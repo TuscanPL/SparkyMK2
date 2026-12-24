@@ -3,10 +3,12 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sp404_device::{Device, screens};
 use sp404_dsp::TempoRange;
-use sp404_formats::{Sample, audio, smp};
+use sp404_formats::chain::{CHAINS, Chain};
+use sp404_formats::pattern::{NoteEdit, NoteExtra, PPQ};
+use sp404_formats::{Pattern, Sample, audio, smp};
 use sp404_proto::PadIndex;
 use sp404_proto::control::{InitScope, MoveMode, PadOp};
 use sp404_proto::params::{self, Scope, Target};
@@ -31,7 +33,7 @@ const SAMPLE_NAME_LEN: usize = 23;
 /// Longest project name: 32 bytes with a terminating byte.
 const PROJECT_NAME_LEN: usize = 31;
 
-fn letter(bank: u16) -> char {
+pub(crate) fn letter(bank: u16) -> char {
     (b'A' + bank as u8) as char
 }
 
@@ -610,6 +612,240 @@ pub async fn clear_project(
             }
         }
         read_status(dev)
+    })
+    .await
+}
+
+/// A note as the pattern editor sends it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatternNoteIn {
+    tick: u32,
+    /// Pad index, 0–159.
+    pad: u16,
+    velocity: u8,
+    length: u16,
+    pitch: u8,
+    off_velocity: u8,
+    flags: u8,
+}
+
+/// The project the unit is switched to while a pattern file is written: any other
+/// project works, since only the switch back makes the unit read the new file.
+fn stand_in(project: u8) -> u8 {
+    if project == 0 { 1 } else { project - 1 }
+}
+
+/// Write a file of the `current` project's `PTN` folder while another project is selected,
+/// then select it again: the unit reads those files only when it opens a project.
+fn write_while_away(dev: &Device, current: u8, path: &str, bytes: &[u8]) -> Result<(), Failure> {
+    write_all_while_away(dev, current, &[(path.to_string(), bytes.to_vec())])
+}
+
+/// [`write_while_away`] for several files, with one project switch for all of them.
+pub(crate) fn write_all_while_away(
+    dev: &Device,
+    current: u8,
+    files: &[(String, Vec<u8>)],
+) -> Result<(), Failure> {
+    dev.select_project(stand_in(current))?;
+    let written = (|| -> Result<(), Failure> {
+        for (path, bytes) in files {
+            if let Some((folder, _)) = path.rsplit_once('/')
+                && dev.stat(folder)?.is_none()
+            {
+                dev.mkdir(folder)?;
+            }
+            dev.write_file(path, bytes)?;
+            if dev.read_file(path)? != *bytes {
+                return Err(format!("{path} reads back different from what was written").into());
+            }
+        }
+        Ok(())
+    })();
+    // Back to the project even when the write failed.
+    let back = dev.select_project(current);
+    written?;
+    Ok(back?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainDto {
+    repeat: String,
+    current: i8,
+    /// Pattern slots in play order, 0 = A1.
+    steps: Vec<u8>,
+}
+
+fn chain_path(project: u8, index: u8) -> String {
+    format!("ROLAND/SP-404MKII/PROJECT_{project:02}/PTN/PATTERNCHAIN_{index:02}.CHN")
+}
+
+/// The current project's 16 pattern chains; `None` where there is none.
+#[tauri::command]
+pub async fn chains(state: State<'_, AppState>) -> CmdResult<Vec<Option<ChainDto>>> {
+    with_device(&state, |dev| {
+        let project = dev.current_project()? + 1;
+        (0..CHAINS)
+            .map(|index| {
+                let path = chain_path(project, index);
+                if dev.stat(&path)?.is_none() {
+                    return Ok(None);
+                }
+                let chain = Chain::parse(&dev.read_file(&path)?)?;
+                // The unit leaves a file with no patterns where a chain was cleared.
+                if chain.steps.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(ChainDto {
+                    repeat: chain.repeat,
+                    current: chain.current,
+                    steps: chain.steps,
+                }))
+            })
+            .collect()
+    })
+    .await
+}
+
+/// Write chain `index` (from 0) of `project` (1-based, must be current) and make the unit
+/// load it. No steps deletes the chain.
+#[tauri::command]
+pub async fn chain_save(
+    state: State<'_, AppState>,
+    project: u8,
+    index: u8,
+    repeat: String,
+    steps: Vec<u8>,
+) -> CmdResult<()> {
+    with_device(&state, move |dev| {
+        let current = dev.current_project()?;
+        if current + 1 != project {
+            return Err(format!(
+                "the chain belongs to project {project}, but project {} is current now",
+                current + 1
+            )
+            .into());
+        }
+        if index >= CHAINS {
+            return Err(format!("there is no chain {}", index + 1).into());
+        }
+        for &step in &steps {
+            let slot = pad_index(step.into())?;
+            if !dev.pattern_exists(slot)? {
+                return Err(format!("the chain uses pattern {slot}, which is empty").into());
+            }
+        }
+        let path = chain_path(project, index);
+        let old = match dev.stat(&path)? {
+            Some(_) => Some(dev.read_file(&path)?),
+            None => None,
+        };
+        let old_chain = old.as_deref().and_then(|b| Chain::parse(b).ok());
+        let chain = if steps.is_empty() {
+            // Deleting the file is not enough: the unit keeps the chain it holds and
+            // writes it back, so it gets the empty chain it writes itself.
+            if old.is_none() || old_chain.is_some_and(|c| c.steps.is_empty()) {
+                return Ok(());
+            }
+            Chain::cleared()
+        } else {
+            let cursor = old_chain.map_or(0, |c| c.current);
+            Chain {
+                repeat,
+                // The unit's cursor stays put if the chain is still long enough for it.
+                current: match usize::try_from(cursor) {
+                    Ok(at) if at < steps.len() => cursor,
+                    _ => 0,
+                },
+                steps,
+            }
+        };
+        let bytes = chain.to_bytes()?;
+        if old.as_deref() == Some(bytes.as_slice()) {
+            return Ok(());
+        }
+        write_while_away(dev, current, &path, &bytes)
+    })
+    .await
+}
+
+/// Write a pattern from the editor to `slot` of `project` (1-based), which must be the
+/// current project, and make the unit load it.
+///
+/// An existing file is rewritten with [`Pattern::with_shape`] and [`Pattern::with_notes`],
+/// so whatever the editor does not show (controls, markers, pitches, off velocities)
+/// stays. The unit only reads pattern files when a project is selected, and reselecting
+/// the current project drops edits made on the unit that were not saved, so the file is
+/// written while another project is current and the unit then switches back, which keeps
+/// them (docs/re/04-patterns.md, "Loading a written pattern onto the unit").
+#[tauri::command]
+pub async fn pattern_save(
+    state: State<'_, AppState>,
+    project: u8,
+    slot: u16,
+    length_ticks: u32,
+    beats_per_bar: u8,
+    notes: Vec<PatternNoteIn>,
+) -> CmdResult<()> {
+    with_device(&state, move |dev| {
+        let slot = pad_index(slot)?;
+        let current = dev.current_project()?;
+        if current + 1 != project {
+            return Err(format!(
+                "the pattern belongs to project {project}, but project {} is current now",
+                current + 1
+            )
+            .into());
+        }
+        let bar = u32::from(beats_per_bar) * u32::from(PPQ);
+        let bars = (bar > 0 && length_ticks % bar == 0)
+            .then(|| u8::try_from(length_ticks / bar).ok())
+            .flatten()
+            .filter(|&b| b > 0)
+            .ok_or_else(|| format!("{length_ticks} ticks is not 1 to 255 whole bars"))?;
+
+        let folder = format!("ROLAND/SP-404MKII/PROJECT_{project:02}/PTN");
+        let path = format!("{folder}/PTN{:05}.BIN", slot.index() + 1);
+        let old = match dev.stat(&path)? {
+            Some(_) => Some(dev.read_file(&path)?),
+            None => None,
+        };
+        let base = match &old {
+            Some(bytes) => Pattern::parse(bytes)?.with_shape(bars, beats_per_bar)?,
+            None => Pattern::new(bars, beats_per_bar)?,
+        };
+        let edits = notes
+            .iter()
+            .map(|n| {
+                Ok(NoteEdit {
+                    source: None,
+                    tick: n.tick,
+                    pad: pad_index(n.pad)?,
+                    velocity: n.velocity,
+                    length: n.length,
+                    extra: Some(NoteExtra {
+                        pitch: n.pitch,
+                        off_velocity: n.off_velocity,
+                        flags: n.flags,
+                    }),
+                })
+            })
+            .collect::<Result<Vec<_>, Failure>>()?;
+        let bytes = base.with_notes(&edits)?.to_bytes()?;
+        if old.as_deref() == Some(bytes.as_slice()) && dev.pattern_exists(slot)? {
+            return Ok(());
+        }
+
+        write_while_away(dev, current, &path, &bytes)?;
+        if !dev.pattern_exists(slot)? {
+            return Err(format!(
+                "pattern {slot} was written, but the SP-404MKII does not list it after reloading"
+            )
+            .into());
+        }
+        Ok(())
     })
     .await
 }

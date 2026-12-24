@@ -50,12 +50,12 @@ pub struct Sidecar {
 #[serde(rename_all = "camelCase")]
 pub struct SavedPad {
     /// `C05`: the pad the sound goes back to.
-    pad: String,
-    file: String,
-    name: String,
+    pub(crate) pad: String,
+    pub(crate) file: String,
+    pub(crate) name: String,
     /// Pad parameters by name, markers in sample frames.
-    params: BTreeMap<String, i32>,
-    chop_points: Vec<u32>,
+    pub(crate) params: BTreeMap<String, i32>,
+    pub(crate) chop_points: Vec<u32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -76,12 +76,12 @@ pub struct ExportSummary {
 }
 
 /// `C05`: bank letter and two-digit pad, so file names sort in pad order.
-fn label(pad: PadIndex) -> String {
+pub(crate) fn label(pad: PadIndex) -> String {
     format!("{}{:02}", (b'A' + pad.bank() as u8) as char, pad.pad() + 1)
 }
 
 /// The pad a label or a file name starts with: `C05`, `C05 Kick.wav`.
-fn pad_of(name: &str) -> Option<PadIndex> {
+pub(crate) fn pad_of(name: &str) -> Option<PadIndex> {
     let mut chars = name.chars();
     let bank = chars.next()?.to_ascii_uppercase();
     let digits: String = chars.by_ref().take(2).collect();
@@ -114,7 +114,7 @@ fn sanitize(name: &str) -> String {
     }
 }
 
-fn file_name(pad: PadIndex, name: &str) -> String {
+pub(crate) fn file_name(pad: PadIndex, name: &str) -> String {
     format!("{} {}.wav", label(pad), sanitize(name))
 }
 
@@ -193,7 +193,7 @@ impl Place {
     }
 }
 
-fn emit(app: &AppHandle, name: &str, done: usize, total: usize) {
+pub(crate) fn emit(app: &AppHandle, name: &str, done: usize, total: usize) {
     let _ = app.emit(
         "transfer",
         Progress {
@@ -206,7 +206,7 @@ fn emit(app: &AppHandle, name: &str, done: usize, total: usize) {
 
 /// A pad's settings as the sidecar keeps them, or `None` for an empty pad. One read of
 /// the pad covers the name, the settings and the markers.
-fn snapshot(dev: &Device, pad: PadIndex) -> Result<Option<SavedPad>, Failure> {
+pub(crate) fn snapshot(dev: &Device, pad: PadIndex) -> Result<Option<SavedPad>, Failure> {
     let state = read_pad(dev, pad)?;
     let Some(sample) = &state.detail.sample else {
         return Ok(None);
@@ -444,7 +444,7 @@ pub async fn restore_pads(
 }
 
 /// Write a pad's saved settings back.
-fn apply(dev: &Device, pad: PadIndex, saved: &SavedPad) -> Result<(), Failure> {
+pub(crate) fn apply(dev: &Device, pad: PadIndex, saved: &SavedPad) -> Result<(), Failure> {
     let target = Target::Pad(pad);
     let set = |name: &str, value: i32| -> Result<(), Failure> {
         match params::by_name(name).filter(|p| p.scope == Scope::Pad) {

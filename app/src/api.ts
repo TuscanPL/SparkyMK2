@@ -127,6 +127,16 @@ export interface Note {
   pad: number;
   velocity: number;
   length: number;
+  /** 0 for a plain note, otherwise the chromatic pitch value. */
+  pitch: number;
+  offVelocity: number;
+  flags: number;
+}
+
+/** A pattern chain: pattern slots in play order, and `All` or `Off` for repeat. */
+export interface Chain {
+  repeat: string;
+  steps: number[];
 }
 
 export interface PatternDetail {
@@ -140,6 +150,28 @@ export interface PatternDetail {
   notes: Note[];
   controlEvents: number;
   padsUsed: number[];
+}
+
+/** A note for this computer to play at another pitch, with the pad's settings. */
+export interface KeyNote {
+  pad: number;
+  path: string;
+  size: number | null;
+  semitones: number;
+  /** The pad's own speed, 1 = normal. */
+  speed: number;
+  gain: number;
+  start: number;
+  end: number;
+  loopTop: number;
+  looped: boolean;
+  reverse: boolean;
+  gate: boolean;
+  poly: boolean;
+  /** A note carries on the one still sounding, at its own pitch. */
+  legato: boolean;
+  delayMs: number;
+  lengthMs: number;
 }
 
 /** A pad's grid entry and details, read back after a change. */
@@ -271,6 +303,39 @@ export interface Library {
   skipped: string[];
 }
 
+/** A bank kept in the bank library: samples, pad settings, tempo, volume and patterns. */
+export interface BankEntry {
+  /** The entry's folder name. */
+  name: string;
+  path: string;
+  /** The project it was saved from. */
+  project: string;
+  /** The bank it was saved from, A–J. */
+  bank: string;
+  /** BPM × 100. */
+  tempo: number;
+  volume: number;
+  /** Pads 1–16 that hold a sample. */
+  pads: { pad: number; name: string }[];
+  /** `notes` come along on loading; `foreign` notes play other banks' pads and are left out. */
+  patterns: { pad: number; notes: number; foreign: number }[];
+  bytes: number;
+}
+
+export interface BankLibrary {
+  dir: string;
+  entries: BankEntry[];
+  /** Folders that look like entries but could not be read, with the reason. */
+  skipped: string[];
+}
+
+export interface BankLoadSummary {
+  pads: number;
+  patterns: number;
+  droppedNotes: number;
+  droppedPatterns: number;
+}
+
 /** A Standard MIDI File, one WAV of the whole pattern, or one WAV per pad it plays. */
 export type PatternFormat = "smf" | "bounce" | "multipad";
 
@@ -319,6 +384,24 @@ export const api = {
   previewStop: (pad: number, halt = false) => invoke<void>("preview_stop", { pad, halt }),
   patterns: () => invoke<boolean[]>("patterns"),
   patternDetail: (slot: number) => invoke<PatternDetail>("pattern_detail", { slot }),
+  /** Write a pattern to `slot` of `project` (1-based, must be current) and make the unit load it. */
+  /** Play pads on the unit over USB MIDI, each after `delayMs`. */
+  midiNotes: (notes: { pad: number; velocity: number; delayMs: number; lengthMs: number }[]) =>
+    invoke<void>("midi_notes", { notes }),
+  midiAllOff: () => invoke<void>("midi_all_off"),
+  /** Play pitched notes on this computer; their samples must be fetched first. No notes
+   * only opens the output. */
+  keysNotes: (notes: KeyNote[], output: string | null) => invoke<void>("keys_notes", { notes, output }),
+  keysOff: (all: boolean) => invoke<void>("keys_off", { all }),
+  /** Cut off Gate-off pads that ring on. Only for pads still sounding: it presses them. */
+  midiCut: (pads: number[]) => invoke<void>("midi_cut", { pads }),
+  patternSave: (project: number, slot: number, lengthTicks: number, beatsPerBar: number, notes: Note[]) =>
+    invoke<void>("pattern_save", { project, slot, lengthTicks, beatsPerBar, notes }),
+  /** The current project's 16 pattern chains, null where there is none. */
+  chains: () => invoke<(Chain | null)[]>("chains"),
+  /** Write chain `index` (from 0) of `project`; no steps deletes it. */
+  chainSave: (project: number, index: number, chain: Chain) =>
+    invoke<void>("chain_save", { project, index, repeat: chain.repeat, steps: chain.steps }),
   screens: () => invoke<ScreenImages>("screens"),
   listVolume: (volume: Volume, path: string) => invoke<CardListing>("list_volume", { volume, path }),
   fileSizes: (volume: Volume, paths: string[]) => invoke<(number | null)[]>("file_sizes", { volume, paths }),
@@ -382,6 +465,18 @@ export const api = {
   libraryImport: (dir: string, paths: string[]) =>
     invoke<[LibraryItem[], string[]]>("library_import", { dir, paths }),
   libraryExport: (dir: string, name: string, to: string) => invoke<void>("library_export", { dir, name, to }),
+  bankLibraryDefaultDir: () => invoke<string>("bank_library_default_dir"),
+  bankLibraryList: (dir: string) => invoke<BankLibrary>("bank_library_list", { dir }),
+  bankLibrarySave: (dir: string, bank: number, name: string) =>
+    invoke<BankEntry>("bank_library_save", { dir, bank, name }),
+  bankLibraryLoad: (dir: string, name: string, bank: number) =>
+    invoke<BankLoadSummary>("bank_library_load", { dir, name, bank }),
+  bankLibraryRename: (dir: string, name: string, to: string) =>
+    invoke<BankEntry>("bank_library_rename", { dir, name, to }),
+  bankLibraryDelete: (dir: string, name: string) => invoke<void>("bank_library_delete", { dir, name }),
+  bankLibraryExport: (dir: string, name: string, to: string) =>
+    invoke<string>("bank_library_export", { dir, name, to }),
+  bankLibraryImport: (dir: string, from: string) => invoke<BankEntry>("bank_library_import", { dir, from }),
   shareCode: (rows: number[]) => invoke<string>("share_code", { rows }),
   readShareCode: (text: string) => invoke<number[]>("read_share_code", { text }),
   downloadFile: (volume: Volume, remote: string, local: string) =>

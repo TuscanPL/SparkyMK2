@@ -7,10 +7,12 @@ import PadGrid from "../components/PadGrid.vue";
 import SoundBrowser from "../components/SoundBrowser.vue";
 import ParamField from "../components/ParamField.vue";
 import WaveformView from "../components/WaveformView.vue";
-import { api, type PadDetail } from "../api";
+import { api } from "../api";
 import { BANK_LETTERS, BPM_RANGES, PARAM_GROUPS, SAMPLE_NAME_LEN, bpm, duration } from "../format";
 import { exportSounds, resampleSound, restoreFromComputer } from "../exporting";
+import { bankLibrary, saveBankToLibrary } from "../banks";
 import { drag, pressPad } from "../drag";
+import { playRate } from "../playRate";
 import {
   analyzeBpm,
   copyBpm,
@@ -31,8 +33,7 @@ const counts = computed(() => {
   return c;
 });
 
-/** Every pad of the bank on show, and of the project; exports skip the empty ones. */
-const bankPads = computed(() => Array.from({ length: 16 }, (_, i) => store.bank * 16 + i));
+/** Every pad of the project; exports skip the empty ones. */
 const allPads = Array.from({ length: 160 }, (_, i) => i);
 
 /** How far an export or restore has got, from the pads done out of the pads asked for. */
@@ -162,26 +163,8 @@ watch(index, stopPreview);
 const playhead = ref<number | null>(null);
 let playheadFrame = 0;
 
-/** Frames played per millisecond at normal speed. */
-const NORMAL_RATE = 48;
 /** Further than this from a report (in ms of playback), the playhead is put right. */
 const DRIFT_MS = 250;
-
-/**
- * How fast the pad's play position moves, from its settings. Measured on the unit
- * (fw 5.52): with BPM Sync on, tempo ÷ pad BPM (the bank's or the project's tempo, as
- * Tempo Select says) and Time Stretch is ignored; with it off, Time Stretch %. Pitch
- * and Vinyl do not change it.
- */
-function playRate(d: PadDetail): number {
-  const param = (name: string) => d.params.find((p) => p.name === name)?.value ?? 0;
-  const st = store.status;
-  if (param("bpm-sync") && st && param("bpm") > 0) {
-    const tempo = st.usesProjectTempo ? st.projectTempo : (st.banks[Math.floor(d.index / 16)]?.tempo ?? 0);
-    if (tempo > 0) return (NORMAL_RATE * tempo) / param("bpm");
-  }
-  return (NORMAL_RATE * (param("time-stretch") || 10000)) / 10000;
-}
 
 /** The playhead's anchor: a report, and how the playhead moves on from it. */
 let clock: { at: number; frame: number; rate: number; direction: 1 | -1 } | null = null;
@@ -312,15 +295,15 @@ async function commitChops(points: number[]) {
             </label>
 
             <div class="export">
-              <span class="muted">Export as WAV</span>
+              <span class="muted">Export</span>
               <div class="export-buttons">
                 <button
                   class="small"
-                  :disabled="store.pending > 0 || !counts[store.bank]"
-                  title="Save every sample in this bank as WAV files on this computer"
-                  @click="exportSounds('bank', bankPads)"
+                  :disabled="store.pending > 0 || bankLibrary.busy"
+                  title="Copy this bank's samples, pad settings, tempo, volume and patterns to the bank library (Library tab), to load into any bank later"
+                  @click="saveBankToLibrary(store.bank)"
                 >
-                  Bank {{ BANK_LETTERS[store.bank] }}
+                  Bank {{ BANK_LETTERS[store.bank] }} to library…
                 </button>
                 <button
                   class="small"
@@ -328,7 +311,7 @@ async function commitChops(points: number[]) {
                   title="Save every sample in the project as WAV files on this computer"
                   @click="exportSounds('project', allPads)"
                 >
-                  Project
+                  Project as WAV
                 </button>
                 <button
                   class="small ghost"
@@ -341,8 +324,9 @@ async function commitChops(points: number[]) {
               </div>
             </div>
             <p class="muted hint">
-              Each sound is named after its pad, with a settings file beside it, so a restore puts
-              every sound back where it was. Restore from the card in the browser above.
+              A saved bank is loaded back from the Library tab, into any bank. A project export names
+              each sound after its pad, with a settings file beside it, so Restore puts every sound
+              back where it was. Restore from the card in the browser above.
             </p>
             <div v-if="store.transfer" class="progress">
               <div class="track"><div class="fill" :style="{ width: `${transferPercent}%` }" /></div>

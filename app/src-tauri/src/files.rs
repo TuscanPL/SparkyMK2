@@ -381,7 +381,7 @@ fn decode_for_preview(dev: &sp404_device::Device, volume: &str, path: &str) -> R
 
 /// Cache key: by size as well as path, so a file overwritten in the Files tab (which
 /// almost always changes its size) is read again rather than replayed stale.
-fn sound_key(volume: &str, path: &str, size: Option<u32>) -> String {
+pub fn sound_key(volume: &str, path: &str, size: Option<u32>) -> String {
     format!("{volume}:{path}:{size:?}")
 }
 
