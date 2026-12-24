@@ -721,7 +721,7 @@ label.row:first-of-type {
   border-radius: 6px;
   border: 1px solid var(--accent-line);
   background: var(--accent-soft);
-  color: #ffd699;
+  color: var(--accent-text);
   font-size: 13px;
 }
 

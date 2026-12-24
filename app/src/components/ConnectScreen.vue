@@ -76,7 +76,7 @@ onUnmounted(() => window.clearTimeout(timer));
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(1200px 500px at 50% -10%, rgba(255, 173, 51, 0.07), transparent);
+  background: radial-gradient(1200px 500px at 50% -10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent);
 }
 
 .card {

@@ -146,6 +146,8 @@ project.
 - **Choose the computer's audio output** for previews, and turn on **Monitor** in the
   top bar to hear the SP-404MKII through the computer over USB.
 - **Diagnostic log**, turned on in Settings. It writes a file to attach to a bug report.
+- **Change the app's colours** with a theme file, or follow the desktop theme on
+  Omarchy (see [docs/themes.md](docs/themes.md)).
 
 ## Install
 
@@ -296,9 +298,10 @@ crates/sp404-device    the USB serial connection (0582:02E7)
 crates/sp404-dsp       tempo and key detection
 crates/sp404-cli       the `sp404` command-line tool
 app/                   the desktop app: Vue in app/src, the Tauri backend in app/src-tauri
-packaging/             Arch and AUR packages, launcher entry, udev rule
+packaging/             Arch and AUR packages, launcher entry, udev rule, Omarchy theme
 docs/re/               the protocol and file-format specification
 docs/parity.md         feature checklist against the official app
+docs/themes.md         custom colours and the Omarchy theme
 tools/                 capture and analysis scripts used for reverse engineering
 ```
 

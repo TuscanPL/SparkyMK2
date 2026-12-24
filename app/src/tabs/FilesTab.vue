@@ -504,7 +504,7 @@ button.active {
   min-width: 0;
   font: inherit;
   color: var(--text);
-  background: #0f1013;
+  background: var(--well);
   border: 1px solid var(--accent-line);
   border-radius: 5px;
   padding: 2px 6px;

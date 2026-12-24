@@ -237,7 +237,7 @@ button.small {
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #0f1013;
+  background: var(--well);
   padding: 3px;
 }
 

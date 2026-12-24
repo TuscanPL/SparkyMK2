@@ -2,18 +2,34 @@
   --bg: #111215;
   --panel: #191b20;
   --panel-2: #20232a;
+  --panel-hover: #272b33;
+  /* Sunken areas: text fields, lists, the waveform and note lanes. */
+  --well: #0f1013;
+  --well-deep: #0d0e11;
+  --bar: #14161a;
   --line: #2b2f37;
   --line-strong: #3a3f4a;
   --text: #e7e8ec;
   --muted: #9096a3;
   --faint: #626876;
   --accent: #ffad33;
-  --accent-soft: rgba(255, 173, 51, 0.14);
-  --accent-line: rgba(255, 173, 51, 0.55);
+  /* Text and marks drawn on the accent colour. */
+  --on-accent: #1b1405;
   --teal: #45d4b8;
-  --teal-soft: rgba(69, 212, 184, 0.13);
   --danger: #ff6b6b;
   --ok: #5fd38a;
+
+  /* Shades worked out from the colours above, so a theme that sets only those still
+     looks whole (see docs/themes.md). */
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent), white 20%);
+  --accent-text: color-mix(in srgb, var(--accent), white 50%);
+  --teal-soft: color-mix(in srgb, var(--teal) 13%, transparent);
+  --teal-line: color-mix(in srgb, var(--teal) 55%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 45%, transparent);
+  --danger-text: color-mix(in srgb, var(--danger), white 50%);
   --radius: 8px;
   --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
@@ -70,7 +86,7 @@ button {
 
 button:hover:not(:disabled) {
   border-color: var(--faint);
-  background: #272b33;
+  background: var(--panel-hover);
 }
 
 button:disabled {
@@ -81,13 +97,13 @@ button:disabled {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #1b1405;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #ffbd5c;
-  border-color: #ffbd5c;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 button.ghost {
@@ -103,12 +119,12 @@ button.ghost:hover:not(:disabled) {
 }
 
 button.danger {
-  color: #ffb3b3;
-  border-color: rgba(255, 107, 107, 0.45);
+  color: var(--danger-text);
+  border-color: var(--danger-line);
 }
 
 button.danger:hover:not(:disabled) {
-  background: rgba(255, 107, 107, 0.14);
+  background: var(--danger-soft);
   border-color: var(--danger);
 }
 
@@ -116,7 +132,7 @@ input:not([type]),
 input[type="text"] {
   font: inherit;
   color: var(--text);
-  background: #0f1013;
+  background: var(--well);
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   padding: 5px 8px;
@@ -162,7 +178,7 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: -5px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #1b1405;
+  border: 2px solid var(--on-accent);
 }
 
 input[type="range"]:disabled::-webkit-slider-thumb {
@@ -216,7 +232,7 @@ input[type="range"]:disabled::-webkit-slider-thumb {
 
 .switch input:checked + span::after {
   transform: translateX(14px);
-  background: #1b1405;
+  background: var(--on-accent);
 }
 
 .switch input:disabled + span {

@@ -32,6 +32,12 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
   bar drops its least needed parts and then wraps, the Samples and Patterns tabs give the
   pads less room, buttons wrap, and the Screens tab puts its image settings below the
   canvas.
+### Added
+
+- Custom colours: a `theme.css` in the app's config folder is laid over the built-in
+  colours, and changes to it show at once, without a restart. On Omarchy,
+  `packaging/omarchy/install.sh` makes the app follow the desktop theme. See
+  [docs/themes.md](docs/themes.md).
 
 ## [0.7.3] - 2026-10-04
 

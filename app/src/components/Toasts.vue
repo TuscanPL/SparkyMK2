@@ -30,14 +30,14 @@ import { dismiss, store } from "../store";
   gap: 10px;
   padding: 10px 8px 10px 14px;
   border-radius: 8px;
-  background: #2a1d1f;
-  border: 1px solid rgba(255, 107, 107, 0.45);
+  background: color-mix(in srgb, var(--danger) 8%, var(--panel));
+  border: 1px solid var(--danger-line);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .toast.info {
-  background: #1a2521;
-  border-color: rgba(69, 212, 184, 0.45);
+  background: color-mix(in srgb, var(--teal) 6%, var(--panel));
+  border-color: color-mix(in srgb, var(--teal) 45%, transparent);
 }
 
 .toast span {

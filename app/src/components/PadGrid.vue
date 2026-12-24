@@ -67,7 +67,7 @@ function click(index: number) {
 .grid.teal {
   --tone: var(--teal);
   --tone-soft: var(--teal-soft);
-  --tone-line: rgba(69, 212, 184, 0.55);
+  --tone-line: var(--teal-line);
 }
 
 .pad {
@@ -143,6 +143,6 @@ function click(index: number) {
   gap: 6px;
   font-size: 11.5px;
   color: var(--text);
-  background: rgba(17, 18, 21, 0.78);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
 }
 </style>
