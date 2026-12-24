@@ -17,8 +17,8 @@ pub struct Chain {
     /// `All` or `Off`. The unit has a third mode, Current, whose spelling in the file has
     /// not been seen, so any other word is kept as it is.
     pub repeat: String,
-    /// Position of the chain's cursor, from 0.
-    pub current: u8,
+    /// Position of the chain's cursor, from 0; -1 in a chain with no patterns.
+    pub current: i8,
     /// Pattern slots in play order, from 0 (A1). The file numbers them from 0 too, unlike
     /// the names of the pattern files.
     pub steps: Vec<u8>,
@@ -44,16 +44,27 @@ impl Chain {
                 .and_then(|l| l.strip_suffix("\"/>"))
                 .and_then(|l| l.split_once("=\""))
                 .ok_or(bad("unexpected line"))?;
-            let number = || value.parse::<u8>().map_err(|_| bad("not a number"));
+            let not_a_number = |_| bad("not a number");
             match tag {
                 "REPEAT VALUE" => chain.repeat = value.into(),
-                "CURRENT VALUE" => chain.current = number()?,
-                "PTN NUMBER" => chain.steps.push(number()?),
+                "CURRENT VALUE" => chain.current = value.parse().map_err(not_a_number)?,
+                "PTN NUMBER" => chain.steps.push(value.parse().map_err(not_a_number)?),
                 _ => return Err(bad("unexpected line")),
             }
         }
         chain.check()?;
         Ok(chain)
+    }
+
+    /// A chain with no patterns, as the unit writes one when its last pattern is removed.
+    /// The unit forgets a chain only through such a file: when the file is deleted, it keeps
+    /// the chain it holds and writes it back later.
+    pub fn cleared() -> Self {
+        Self {
+            repeat: "Off".into(),
+            current: -1,
+            steps: Vec::new(),
+        }
     }
 
     fn check(&self) -> Result<(), FormatError> {
@@ -63,6 +74,9 @@ impl Chain {
         }
         if self.steps.iter().any(|&s| s >= PATTERNS) {
             return Err(bad("pattern number out of range"));
+        }
+        if self.current < -1 {
+            return Err(bad("cursor"));
         }
         if self.repeat.is_empty() || !self.repeat.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(bad("repeat mode"));
@@ -111,6 +125,14 @@ mod tests {
         assert!(chain(vec![160], "All").to_bytes().is_err());
         assert!(chain(vec![0], "\"/>").to_bytes().is_err());
         assert!(Chain::parse(b"<xml/>").is_err());
+    }
+
+    #[test]
+    fn reads_and_writes_the_units_empty_chain() {
+        const EMPTY: &str = "<?xml version=\"1.0\"?>\n<ROLAND_SP404MKII_PATTERN_CHAIN>\n\t<REPEAT VALUE=\"Off\"/>\n\t<CURRENT VALUE=\"-1\"/>\n</ROLAND_SP404MKII_PATTERN_CHAIN>\n";
+        let chain = Chain::parse(EMPTY.as_bytes()).unwrap();
+        assert_eq!(chain, Chain::cleared());
+        assert_eq!(Chain::cleared().to_bytes().unwrap(), EMPTY.as_bytes());
     }
 
     /// Every chain of a local backup, when `SP404_BACKUP` names one.

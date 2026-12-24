@@ -636,20 +636,11 @@ fn stand_in(project: u8) -> u8 {
     if project == 0 { 1 } else { project - 1 }
 }
 
-/// Write (or, with `None`, delete) a file of the `current` project's `PTN` folder while
-/// another project is selected, then select it again: the unit reads those files only when
-/// it opens a project.
-fn write_while_away(
-    dev: &Device,
-    current: u8,
-    path: &str,
-    bytes: Option<&[u8]>,
-) -> Result<(), Failure> {
+/// Write a file of the `current` project's `PTN` folder while another project is selected,
+/// then select it again: the unit reads those files only when it opens a project.
+fn write_while_away(dev: &Device, current: u8, path: &str, bytes: &[u8]) -> Result<(), Failure> {
     dev.select_project(stand_in(current))?;
     let written = (|| -> Result<(), Failure> {
-        let Some(bytes) = bytes else {
-            return Ok(dev.unlink(path)?);
-        };
         if let Some((folder, _)) = path.rsplit_once('/')
             && dev.stat(folder)?.is_none()
         {
@@ -671,7 +662,7 @@ fn write_while_away(
 #[serde(rename_all = "camelCase")]
 pub struct ChainDto {
     repeat: String,
-    current: u8,
+    current: i8,
     /// Pattern slots in play order, 0 = A1.
     steps: Vec<u8>,
 }
@@ -692,6 +683,10 @@ pub async fn chains(state: State<'_, AppState>) -> CmdResult<Vec<Option<ChainDto
                     return Ok(None);
                 }
                 let chain = Chain::parse(&dev.read_file(&path)?)?;
+                // The unit leaves a file with no patterns where a chain was cleared.
+                if chain.steps.is_empty() {
+                    return Ok(None);
+                }
                 Ok(Some(ChainDto {
                     repeat: chain.repeat,
                     current: chain.current,
@@ -736,31 +731,31 @@ pub async fn chain_save(
             Some(_) => Some(dev.read_file(&path)?),
             None => None,
         };
-        if steps.is_empty() {
-            return match old {
-                Some(_) => write_while_away(dev, current, &path, None),
-                None => Ok(()),
-            };
-        }
-        let cursor = old
-            .as_deref()
-            .and_then(|b| Chain::parse(b).ok())
-            .map_or(0, |c| c.current);
-        let chain = Chain {
-            repeat,
-            // The unit's cursor stays put if the chain is still long enough for it.
-            current: if usize::from(cursor) < steps.len() {
-                cursor
-            } else {
-                0
-            },
-            steps,
+        let old_chain = old.as_deref().and_then(|b| Chain::parse(b).ok());
+        let chain = if steps.is_empty() {
+            // Deleting the file is not enough: the unit keeps the chain it holds and
+            // writes it back, so it gets the empty chain it writes itself.
+            if old.is_none() || old_chain.is_some_and(|c| c.steps.is_empty()) {
+                return Ok(());
+            }
+            Chain::cleared()
+        } else {
+            let cursor = old_chain.map_or(0, |c| c.current);
+            Chain {
+                repeat,
+                // The unit's cursor stays put if the chain is still long enough for it.
+                current: match usize::try_from(cursor) {
+                    Ok(at) if at < steps.len() => cursor,
+                    _ => 0,
+                },
+                steps,
+            }
         };
         let bytes = chain.to_bytes()?;
         if old.as_deref() == Some(bytes.as_slice()) {
             return Ok(());
         }
-        write_while_away(dev, current, &path, Some(&bytes))
+        write_while_away(dev, current, &path, &bytes)
     })
     .await
 }
@@ -832,7 +827,7 @@ pub async fn pattern_save(
             return Ok(());
         }
 
-        write_while_away(dev, current, &path, Some(&bytes))?;
+        write_while_away(dev, current, &path, &bytes)?;
         if !dev.pattern_exists(slot)? {
             return Err(format!(
                 "pattern {slot} was written, but the SP-404MKII does not list it after reloading"
