@@ -19,7 +19,7 @@ import {
 } from "./api";
 import { BANK_LETTERS, bankOf, bpm, padFromName, padLabel } from "./format";
 
-export type Tab = "samples" | "patterns" | "screens" | "files" | "settings";
+export type Tab = "samples" | "patterns" | "screens" | "library" | "files" | "settings";
 
 interface Toast {
   id: number;

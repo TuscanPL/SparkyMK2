@@ -10,6 +10,7 @@ import WaveformView from "../components/WaveformView.vue";
 import { api } from "../api";
 import { BANK_LETTERS, BPM_RANGES, PARAM_GROUPS, SAMPLE_NAME_LEN, bpm, duration } from "../format";
 import { exportSounds, resampleSound, restoreFromComputer } from "../exporting";
+import { bankLibrary, saveBankToLibrary } from "../banks";
 import { drag, pressPad } from "../drag";
 import { playRate } from "../playRate";
 import {
@@ -32,8 +33,7 @@ const counts = computed(() => {
   return c;
 });
 
-/** Every pad of the bank on show, and of the project; exports skip the empty ones. */
-const bankPads = computed(() => Array.from({ length: 16 }, (_, i) => store.bank * 16 + i));
+/** Every pad of the project; exports skip the empty ones. */
 const allPads = Array.from({ length: 160 }, (_, i) => i);
 
 /** How far an export or restore has got, from the pads done out of the pads asked for. */
@@ -295,15 +295,15 @@ async function commitChops(points: number[]) {
             </label>
 
             <div class="export">
-              <span class="muted">Export as WAV</span>
+              <span class="muted">Export</span>
               <div class="export-buttons">
                 <button
                   class="small"
-                  :disabled="store.pending > 0 || !counts[store.bank]"
-                  title="Save every sample in this bank as WAV files on this computer"
-                  @click="exportSounds('bank', bankPads)"
+                  :disabled="store.pending > 0 || bankLibrary.busy"
+                  title="Copy this bank's samples, pad settings, tempo, volume and patterns to the bank library (Library tab), to load into any bank later"
+                  @click="saveBankToLibrary(store.bank)"
                 >
-                  Bank {{ BANK_LETTERS[store.bank] }}
+                  Bank {{ BANK_LETTERS[store.bank] }} to library…
                 </button>
                 <button
                   class="small"
@@ -311,7 +311,7 @@ async function commitChops(points: number[]) {
                   title="Save every sample in the project as WAV files on this computer"
                   @click="exportSounds('project', allPads)"
                 >
-                  Project
+                  Project as WAV
                 </button>
                 <button
                   class="small ghost"
@@ -324,8 +324,9 @@ async function commitChops(points: number[]) {
               </div>
             </div>
             <p class="muted hint">
-              Each sound is named after its pad, with a settings file beside it, so a restore puts
-              every sound back where it was. Restore from the card in the browser above.
+              A saved bank is loaded back from the Library tab, into any bank. A project export names
+              each sound after its pad, with a settings file beside it, so Restore puts every sound
+              back where it was. Restore from the card in the browser above.
             </p>
             <div v-if="store.transfer" class="progress">
               <div class="track"><div class="fill" :style="{ width: `${transferPercent}%` }" /></div>

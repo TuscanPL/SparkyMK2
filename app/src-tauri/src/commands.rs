@@ -16,6 +16,7 @@ use crate::AppState;
 pub(crate) type CmdResult<T> = Result<T, String>;
 
 /// A failed device call. `Closed` means the link is gone, so the device is dropped.
+#[derive(Debug)]
 pub(crate) enum Failure {
     Device(sp404_device::Error),
     Other(String),

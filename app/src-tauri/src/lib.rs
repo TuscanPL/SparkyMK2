@@ -1,6 +1,7 @@
 //! SparkyMK2 desktop app: Tauri commands over the `sp404-device` core.
 
 mod audio;
+mod banklib;
 mod commands;
 mod edit;
 mod export;
@@ -181,6 +182,14 @@ pub fn run() {
             library::library_delete,
             library::library_import,
             library::library_export,
+            banklib::bank_library_default_dir,
+            banklib::bank_library_list,
+            banklib::bank_library_save,
+            banklib::bank_library_load,
+            banklib::bank_library_rename,
+            banklib::bank_library_delete,
+            banklib::bank_library_export,
+            banklib::bank_library_import,
             library::share_code,
             library::read_share_code,
             logging::logging_state,

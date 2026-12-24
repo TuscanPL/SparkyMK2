@@ -33,7 +33,7 @@ const SAMPLE_NAME_LEN: usize = 23;
 /// Longest project name: 32 bytes with a terminating byte.
 const PROJECT_NAME_LEN: usize = 31;
 
-fn letter(bank: u16) -> char {
+pub(crate) fn letter(bank: u16) -> char {
     (b'A' + bank as u8) as char
 }
 
@@ -639,16 +639,27 @@ fn stand_in(project: u8) -> u8 {
 /// Write a file of the `current` project's `PTN` folder while another project is selected,
 /// then select it again: the unit reads those files only when it opens a project.
 fn write_while_away(dev: &Device, current: u8, path: &str, bytes: &[u8]) -> Result<(), Failure> {
+    write_all_while_away(dev, current, &[(path.to_string(), bytes.to_vec())])
+}
+
+/// [`write_while_away`] for several files, with one project switch for all of them.
+pub(crate) fn write_all_while_away(
+    dev: &Device,
+    current: u8,
+    files: &[(String, Vec<u8>)],
+) -> Result<(), Failure> {
     dev.select_project(stand_in(current))?;
     let written = (|| -> Result<(), Failure> {
-        if let Some((folder, _)) = path.rsplit_once('/')
-            && dev.stat(folder)?.is_none()
-        {
-            dev.mkdir(folder)?;
-        }
-        dev.write_file(path, bytes)?;
-        if dev.read_file(path)? != bytes {
-            return Err(format!("{path} reads back different from what was written").into());
+        for (path, bytes) in files {
+            if let Some((folder, _)) = path.rsplit_once('/')
+                && dev.stat(folder)?.is_none()
+            {
+                dev.mkdir(folder)?;
+            }
+            dev.write_file(path, bytes)?;
+            if dev.read_file(path)? != *bytes {
+                return Err(format!("{path} reads back different from what was written").into());
+            }
         }
         Ok(())
     })();

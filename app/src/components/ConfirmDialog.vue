@@ -75,6 +75,8 @@ h2 {
 p {
   margin: 0;
   color: var(--muted);
+  /* A message may hold paragraphs, split by blank lines. */
+  white-space: pre-line;
 }
 
 .text {
