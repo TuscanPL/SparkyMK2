@@ -1,8 +1,13 @@
 # SparkyMK2
 
-An open-source editor and librarian for the **Roland SP-404MKII**, built for Linux.
-The goal is feature parity with Roland's official SP-404MKII App (Windows/macOS): manage
-samples, pads, patterns and projects on the device over USB.
+An open-source editor and librarian for the **Roland SP-404MKII**. It runs on Linux first,
+and on Windows and macOS too. Plug the sampler in by USB and edit its samples, pads,
+patterns, projects and screens from the computer, with no SD card shuffling.
+
+It started as a Linux stand-in for Roland's official SP-404MKII App, which only runs on
+Windows and macOS. It now does most of what that app does, and several things it doesn't:
+a pattern editor with a piano roll, pattern chains, a bank library, a screen image editor,
+and a file browser for the unit's storage and SD card.
 
 ![The Samples tab: pad grid, waveform with chop points, and every pad parameter](docs/screenshots/samples.png)
 
@@ -10,203 +15,158 @@ samples, pads, patterns and projects on the device over USB.
 > trademarks of Roland Corporation.
 
 > Vibe coded: an AI assistant wrote most of this, from the protocol notes in
-> [docs/re/](docs/re/) and against real hardware. See
+> [docs/re/](docs/re/), and tried against real hardware. See
 > [How it was made](#how-it-was-made).
+
+## Contents
+
+- [Status](#status)
+- [What it does](#what-it-does)
+- [Install](#install)
+- [Getting started](#getting-started)
+- [The command-line tool](#the-command-line-tool)
+- [Building from source](#building-from-source)
+- [How it was made](#how-it-was-made)
+- [Roadmap](#roadmap)
+- [Credits](#credits) and [License](#license)
 
 ## Status
 
-**Usable day to day.** The desktop app covers most of what the official app does, and
-adds a few things it doesn't: a file browser for the SD card, a screen image editor with
-a library, and key detection. A command-line tool, `sp404`, does the device work too.
+**Usable day to day.** Tested against an SP-404MKII on firmware **5.52**. Linux is the
+main platform. Testers have used it on Windows and on an Apple Silicon Mac.
 
-- Verified against an SP-404MKII on firmware **5.52**, on Linux, and the protocol on
-  Windows. A user has run the app on an Apple Silicon Mac.
-- Still missing from the app: waveform zoom, the chop helpers (Auto Assign, Create Chop
-  Points, Snap to Grid), Emphasis, pattern import, and the official app's own settings
-  (language, colours, backgrounds). A plugin version comes later.
+The latest release is **0.7.3**. The pattern editor, piano roll, chains, bank library,
+resampling and audio monitoring described below are on `main` and arrive together in
+**1.0**. Until then, build from source to try them.
 
-Feature-by-feature progress against the official app is tracked in
+How each feature compares with the official app is tracked in
 [docs/parity.md](docs/parity.md).
 
-## What it can do
+## What it does
 
 ### Samples
 
-- Import WAV, AIFF, FLAC or MP3 at any sample rate: drop files from the computer onto a
-  pad, or drag a sound off the SD card. Audio is converted to the device's 48 kHz 16-bit
-  format; mono stays mono.
-- Edit every pad parameter: start, end and loop top on the waveform, chop points, level,
-  pan, gate, loop, direction, trigger, chromatic mode, BPM and sync, time stretch, vinyl,
-  pitch, groove, rate, humanize, the envelope and routing.
-- Truncate, normalize, delete, rename; move, overwrite or exchange samples between pads by
-  dragging.
-- Preview pads on the unit, with a playhead. Pads hit on the unit are selected in the app.
-- Analyze BPM, Set BPM by Start/End, and automatic BPM detection on import, following the
-  official app's rules.
-- Detect a pad's key. The official app has no detector; the result is shown in the app,
-  as the SP-404MKII has nowhere to keep it.
-- Export a pad, a bank or a whole project as WAV files, to the SD card or the computer, and
-  restore them onto the same pads later with all their settings, gaps included.
+- **Import** WAV, AIFF, FLAC or MP3 at any sample rate. Drop files from the computer onto
+  a pad, or drag a sound off the SD card. Audio is converted to the unit's 48 kHz 16-bit
+  format, and mono stays mono. Several files fill the pads that follow.
+- **Edit every pad parameter.** Start, end and loop top are dragged on the waveform, which
+  zooms with the mouse wheel. You also get chop points and the Attack and Release handles.
+  Level, pan, gate, loop, direction, trigger, chromatic mode (Mono, Legato, Poly), BPM and
+  sync, time stretch, vinyl, pitch, groove, rate, humanize, mute group, pad link and bus FX
+  are all there. Most controls explain themselves when you hover over them.
+- **Tempo tools.** Detect a sample's BPM, set it from Start–End, or detect it on import,
+  following the official app's rules. **Use for…** gives one pad's BPM to its whole bank
+  or the whole project.
+- **Detect a pad's key.** The official app has no key detector. The result is shown in
+  SparkyMK2 only, as the SP-404MKII has nowhere to keep it.
+- **Truncate, normalize, delete and rename** samples. Drag pads to move, overwrite or
+  exchange them, across banks too, and swap two whole banks.
+- **Preview** pads on the unit with a playhead that follows what the unit plays. Pads
+  hit on the unit are selected in the app.
+- **Resample** a pad over USB audio. The unit plays it and SparkyMK2 records the result,
+  so the WAV sounds the way the pad does, with pitch, stretch, envelope and effects.
+- **Export** a pad's sample, or every sample in the project, as WAV files, to the SD card
+  or the computer. Restore puts a project export back on the same pads with all their
+  settings, gaps included.
 
 ### Patterns
 
 ![The Patterns tab: pattern slots, note lanes for each pad, and the export buttons](docs/screenshots/patterns.png)
 
-- See every pattern slot, and each pattern's length, tempo and notes, pad by pad.
-- Export a pattern as a MIDI file (byte-identical to the official app's), a Bounce (one
-  WAV) or MULTIPAD (a WAV per pad). The unit renders the WAVs itself.
+- **See every pattern** in the project: its length, tempo and notes, pad by pad.
+- **Edit patterns, or make new ones.** The step grid is for beats, the piano roll for
+  moving, stretching and selecting notes freely. Set bars, time signature, snap and the
+  velocity of new notes. You get undo and redo, and **F** fills the window.
+- **Play patterns on the unit** over USB MIDI while you edit. Stop cuts off samples that
+  are still ringing.
+- **Piano roll by pitch.** Put one pad's sample on a keyboard and write melodies and chords
+  with it, kept to a scale if you like. Mono, Legato and Poly voices follow the pad's
+  setting. The SP-404MKII can't play pitches sent over USB, so SparkyMK2 plays pitched
+  notes on the computer while you edit. The saved pattern plays on the unit as written.
+- **Save** to the unit. SparkyMK2 writes the pattern file, then briefly switches the unit
+  to another project and back so it loads. Edits you made on the unit and didn't save are
+  kept.
+- **Pattern chains**, which the official app doesn't have. Put up to 16 patterns in order,
+  with repeats, play the chain, and save it to one of the project's 16 chains. Chains can
+  be deleted too.
+- **Export** a pattern as a MIDI file (byte-identical to the official app's), as a Bounce
+  (one WAV of the whole pattern) or as MULTIPAD (a WAV per pad). The unit renders the WAVs
+  itself, in real time.
+
+### Bank library
+
+A bank library is a shelf of whole banks kept on the computer, ready to drop into any
+project.
+
+- **Save a bank** from Samples → Import & export → **Bank X to library…**. That copies its
+  samples, pad settings, chop points, tempo, volume and 16 patterns to
+  `~/Documents/SparkyMK2/Banks`.
+- **Load** a saved bank into any bank of the current project from the **Library** tab.
+  The target bank is cleared first and replaced completely. A pattern's notes move with
+  the bank. Notes that played other banks' pads are left out, since their sounds aren't in
+  the saved bank, and the Library shows how many there are before you load.
+- **Share** a bank as one **.zip** file with Export as .zip…. Whoever gets it adds it with
+  Import .zip… and loads it like their own. Inside is a plain folder of WAV files, so
+  people without SparkyMK2 can still use the sounds.
 
 ### Screens
 
 ![The Screens editor: the six images down the left, the drawing canvas, and image loading options](docs/screenshots/screens-editor.png)
 
-- Edit a project's startup animation and screen saver: convert any image to the device's
-  128 × 64 black and white screen, panning and zooming to crop the part you want, or draw
-  it pixel by pixel. Preview the animations before writing them.
-- Keep frames and whole sets of six in a library: a folder of PNGs on your computer.
+- **Edit a project's startup animation and screen saver.** Convert any image to the
+  unit's 128 × 64 black-and-white screen, panning and zooming to crop it, or draw pixel
+  by pixel. Preview the animation before writing it.
+- **Keep frames and sets of six in a screen library**, a folder of PNGs on the computer.
+  Apply them to many projects at once without switching the unit's project.
+- **Share a frame** as a line of text to paste in a chat, or a set as its PNG file.
 
 ![The Screens library: saved sets and frames, with the selected set's frames and actions](docs/screenshots/screens-library.png)
-
-- Apply a frame or a set to many projects at once, without switching the unit's project.
-- Share a frame as a line of text to paste in a chat, or a set as its PNG file.
 
 ### Files
 
 ![The Files tab: browsing a folder of loops on the SD card](docs/screenshots/files.png)
 
-- Browse both of the device's filesystems over USB and move files either way: its own
-  storage (projects, samples, the factory library) and the SD card (`IMPORT`, `EXPORT`,
-  `BKUP`). Copy folders on or off, rename, delete, make folders, at about 2 MB/s.
-- Drop sounds straight into the card's `IMPORT` folder, where the SP-404MKII's own IMPORT
+- **Browse both of the unit's filesystems** over USB: its own storage (projects, samples,
+  the factory library) and the SD card (`IMPORT`, `EXPORT`, `BKUP`). Copy files and
+  folders either way at about 2 MB/s, rename, delete, and make folders.
+- **Drop sounds into the card's `IMPORT` folder**, where the SP-404MKII's own IMPORT
   browser finds them, without taking the card out.
-- Audition anything on the device from the computer, stepping through a folder with the
-  arrow keys.
+- **Audition anything** on the unit from the computer, stepping through a folder with
+  the arrow keys.
 
-### Projects and settings
+### Projects, settings and sound
 
 ![The Settings tab: project name and tempo, Clear project, Back up and restore, and bank settings](docs/screenshots/settings.png)
 
-- Select and rename projects; set the project and bank tempos, bank volumes and
+- **Select and rename projects.** Set the project and bank tempos, bank volumes and
   protection.
-- Back up a whole project to the computer, the same files the official app exports, and
-  restore a backup into the current project.
-- Clear a project, or one bank of it: samples, patterns, screen images, settings.
-
-### Command line and offline tools
-
-- `sp404` does the device work from a terminal: status, pads and parameters, import and
-  export, patterns, screens of the current project, backups, Init, and the file browser.
-  The screen library and share codes are in the app only.
-- Read project backups (`PADCONF.BIN`, pattern files, SMP samples) without the device.
-- Convert audio to the SMP format, and analyse audio files for tempo and key.
+- **Back up** a whole project to the computer, the same files the official app exports,
+  and **restore** a backup into the current project.
+- **Clear** a project, or one bank of it: samples, patterns, screen images, settings.
+- **Choose the computer's audio output** for previews, and turn on **Monitor** in the
+  top bar to hear the SP-404MKII through the computer over USB.
+- **Diagnostic log**, turned on in Settings. It writes a file to attach to a bug report.
 
 ## Install
 
 Download the latest release from the
-[Releases page](https://github.com/TuscanPL/SparkyMK2/releases). The packages pull in
-what they need:
+[Releases page](https://github.com/TuscanPL/SparkyMK2/releases):
 
 | System | Download | Install |
 |---|---|---|
 | Debian, Ubuntu, Mint | `sparkymk2_X.Y.Z_amd64.deb` | `sudo apt install ./sparkymk2_*_amd64.deb` |
 | Fedora | `sparkymk2-X.Y.Z-1.x86_64.rpm` | `sudo dnf install ./sparkymk2-*.x86_64.rpm` |
 | Arch, CachyOS, Manjaro | from the AUR | `yay -S sparkymk2` or `paru -S sparkymk2` |
-| Other distributions | `sparkymk2_X.Y.Z_amd64.AppImage` | `chmod +x sparkymk2_*.AppImage`, then run it |
-| Raspberry Pi 4/5 and other 64-bit ARM Linux | `sparkymk2_X.Y.Z_arm64.deb`, `sparkymk2-X.Y.Z-1.aarch64.rpm` or `sparkymk2_X.Y.Z_aarch64.AppImage` | as above; needs a 64-bit OS (Raspberry Pi OS 64-bit) |
-| Windows 10 or 11 | `sparkymk2_X.Y.Z_x64-setup.exe` | run it; Windows warns first, because the installer is not signed |
-| macOS, Apple Silicon | `sparkymk2_X.Y.Z_aarch64.dmg` | open it, drag the app to Applications, then see [macOS setup](#macos-setup) |
+| Other Linux distributions | `sparkymk2_X.Y.Z_amd64.AppImage` | `chmod +x sparkymk2_*.AppImage`, then run it |
+| Raspberry Pi 4/5, other 64-bit ARM Linux | `_arm64.deb`, `.aarch64.rpm` or `_aarch64.AppImage` | as above; needs a 64-bit OS |
+| Windows 10 or 11 | `sparkymk2_X.Y.Z_x64-setup.exe` | run it; Windows warns first, as the installer isn't signed |
+| macOS, Apple Silicon | `sparkymk2_X.Y.Z_aarch64.dmg` | drag the app to Applications, then see [macOS](#macos) |
+
+### Linux
 
 The .deb, .rpm and AUR packages let the logged-in user open the SP-404MKII straight away.
-With the AppImage, set up serial port access once (see [Linux setup](#linux-setup)).
-
-The Windows build is new. The protocol work and the command-line tool both come from
-Windows, but the app itself has not been tried there yet; reports are welcome. Windows
-needs no driver or extra setup: the sampler appears as a COM port, and the app finds it.
-
-The macOS build has been tried on an Apple Silicon Mac by a user (see
-[#5](https://github.com/TuscanPL/SparkyMK2/issues/5)). It is Apple Silicon only; on
-Intel, build from source. No driver or group membership is needed there: the
-sampler appears as `/dev/cu.usbmodem…` and the app finds it.
-
-### macOS setup
-
-The app is not signed — there is no Apple Developer account behind this project — so
-macOS quarantines it and says it "is damaged and can't be opened". It is not damaged;
-that is what Gatekeeper says about anything unsigned from the internet. Open it once with
-**right-click → Open → Open**, or clear the quarantine flag:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/sparkymk2.app
-```
-
-## Building
-
-You need Rust 1.85 or newer (install via [rustup](https://rustup.rs)).
-
-```bash
-git clone https://github.com/TuscanPL/SparkyMK2.git
-cd SparkyMK2
-cargo build --release
-```
-
-The binary is `target/release/sp404`.
-
-### Desktop app
-
-The app in `app/` uses [Tauri](https://tauri.app) with a Vue frontend. Besides Rust it
-needs Node.js 20.19 or newer and WebKitGTK 4.1:
-
-```bash
-# Arch / CachyOS / Manjaro
-sudo pacman -S --needed webkit2gtk-4.1
-
-# Debian / Ubuntu
-sudo apt install libwebkit2gtk-4.1-dev
-
-# Fedora
-sudo dnf install webkit2gtk4.1-devel
-```
-
-If a build step still reports a missing library, see Tauri's
-[Linux prerequisites](https://tauri.app/start/prerequisites/#linux).
-
-```bash
-cd app
-npm install
-npm run tauri dev      # run with live reload
-npm run tauri build    # build a release binary and packages
-```
-
-`cargo build` in the repository root builds only the command-line tool.
-
-On Arch-based distributions you can install the app as a package, with a launcher entry
-and icon. The same command updates it after you change or pull the code:
-
-```bash
-packaging/arch/update.sh
-```
-
-It builds the package from your checkout and installs it with pacman, which asks for your
-password. The version includes the commit, so each new commit installs as an upgrade.
-
-### Linux setup
-
-USB port discovery needs libudev and pkg-config:
-
-```bash
-# Arch / CachyOS / Manjaro
-sudo pacman -S --needed systemd-libs pkgconf
-
-# Debian / Ubuntu
-sudo apt install libudev-dev pkg-config
-
-# Fedora
-sudo dnf install systemd-devel pkgconf-pkg-config
-```
-
-The SP-404MKII shows up as a USB serial device (`/dev/ttyACM*`, kernel driver
-`cdc_acm`). The packages give the logged-in user access to it. With the AppImage or a
-source build, either install the same udev rule and replug the sampler:
+With the AppImage or a source build, give yourself access to the serial port once. Either
+install the udev rule and replug the sampler:
 
 ```bash
 sudo install -Dm644 packaging/linux/70-sp404mkii.rules /etc/udev/rules.d/70-sp404mkii.rules
@@ -215,98 +175,182 @@ sudo install -Dm644 packaging/linux/70-sp404mkii.rules /etc/udev/rules.d/70-sp40
 or join the serial port group, then log out and back in:
 
 ```bash
-# Arch-based distributions
-sudo usermod -aG uucp "$USER"
-
-# Debian, Ubuntu, Fedora
-sudo usermod -aG dialout "$USER"
+sudo usermod -aG uucp "$USER"      # Arch-based distributions
+sudo usermod -aG dialout "$USER"   # Debian, Ubuntu, Fedora
 ```
 
-## Usage
+The sampler shows up as `/dev/ttyACM*` (kernel driver `cdc_acm`).
 
-Connect the SP-404MKII by USB. Only one program can use the device at a time, so quit
-or disconnect the official app first.
+### Windows
+
+No driver or setup is needed. The sampler appears as a COM port, and SparkyMK2 finds it.
+
+### macOS
+
+The build is for Apple Silicon only; on an Intel Mac, build from source. No driver is
+needed: the sampler appears as `/dev/cu.usbmodem…`.
+
+The app isn't signed (there's no Apple Developer account behind this project), so macOS
+says it "is damaged and can't be opened". It isn't damaged; that's what Gatekeeper says
+about anything unsigned from the internet. Open it once with **right-click → Open →
+Open**, or clear the quarantine flag:
 
 ```bash
-sp404 status                          # current project, tempo, free space
-sp404 pads                            # pads that hold samples
-sp404 pad B1                          # all parameters of pad B1
-sp404 set B1 level 100                # change a parameter (`sp404 params` lists them)
+xattr -dr com.apple.quarantine /Applications/sparkymk2.app
+```
+
+## Getting started
+
+1. Connect the SP-404MKII by USB and start SparkyMK2. Only one program can talk to the
+   unit at a time, so quit Roland's app first.
+2. Pick the sampler on the connect screen. The app opens on the project the unit is on.
+   The project menu in the top bar switches projects.
+3. Changes go to the unit as you make them. Saving a pattern, a chain or a bank briefly
+   switches the unit to another project and back, and playback stops while it does.
+4. Back up before big changes: Settings → **Back up** copies the whole project to the
+   computer.
+
+When you disconnect or quit, SparkyMK2 takes the unit off its remote screen.
+
+## The command-line tool
+
+`sp404` does the device work from a terminal. It covers status, pads and parameters,
+import and export, patterns, the current project's screens, backups, Init and the file
+browser. It also has offline tools: read a project backup (`PADCONF.BIN`, pattern files,
+SMP samples) without the unit, convert audio to SMP, and detect tempo and key in audio
+files.
+
+```bash
+sp404 status                              # current project, tempo, free space
+sp404 pads                                # pads that hold samples
+sp404 pad B1                              # every parameter of pad B1
+sp404 set B1 level 100                    # change one (`sp404 params` lists them)
 
 sp404 import J16 loop.flac --detect-bpm   # import audio onto a pad, detect its tempo
-sp404 sample-to-wav B1 bass.wav           # export a pad's sample
+sp404 sample-to-wav B1 bass.wav           # save a pad's sample
 sp404 analyze-pad B1 --set-bpm            # detect tempo and key, store the BPM
 
-sp404 export-project 6 ./backup       # back up project 6
-sp404 export-pattern A1 beat.mid      # pattern → MIDI file
-sp404 bounce-pattern A1 beat.wav      # pattern → WAV rendered by the device
+sp404 export-project 6 ./backup           # back up project 6
+sp404 export-pattern A1 beat.mid          # pattern → MIDI file
+sp404 bounce-pattern A1 beat.wav          # pattern → WAV, rendered by the unit
+sp404 ls SD:IMPORT                        # list a folder on the SD card
 ```
 
-Run `sp404 --help` for all commands, and `sp404 <command> --help` for details. Add `-v`
-or `-vv` to log protocol traffic.
+Run `sp404 --help` for every command and `sp404 <command> --help` for details. Add `-v`
+or `-vv` to log the protocol traffic.
 
-### Commands that erase data
+`init-project` and `restore-project` erase a project, so both refuse to run without
+`--yes`. Both select the target project first, because the unit always applies Init to
+the current project. Back up with `export-project` before using them.
 
-- `init-project` and `restore-project` overwrite a project on the SD card. Both refuse to
-  run without `--yes`.
-- Both select the target project on the device first: the device always applies Init to
-  the project that is currently selected.
-- Back up with `export-project` before using them.
+The bank library, the screen library and share codes are in the app only.
 
-## Project layout
+## Building from source
+
+You need Rust 1.85 or newer ([rustup](https://rustup.rs)). On Linux, also libudev and
+pkg-config:
+
+```bash
+sudo pacman -S --needed systemd-libs pkgconf            # Arch, CachyOS, Manjaro
+sudo apt install libudev-dev pkg-config                 # Debian, Ubuntu
+sudo dnf install systemd-devel pkgconf-pkg-config       # Fedora
+```
+
+The command-line tool:
+
+```bash
+git clone https://github.com/TuscanPL/SparkyMK2.git
+cd SparkyMK2
+cargo build --release        # → target/release/sp404
+```
+
+The desktop app in `app/` is [Tauri](https://tauri.app) with a Vue frontend. It also needs
+Node.js 20.19 or newer, and on Linux WebKitGTK 4.1:
+
+```bash
+sudo pacman -S --needed webkit2gtk-4.1        # Arch, CachyOS, Manjaro
+sudo apt install libwebkit2gtk-4.1-dev        # Debian, Ubuntu
+sudo dnf install webkit2gtk4.1-devel          # Fedora
+```
+
+```bash
+cd app
+npm install
+npm run tauri dev      # run with live reload
+npm run tauri build    # release binary and packages
+```
+
+If a step still reports a missing library, see Tauri's
+[Linux prerequisites](https://tauri.app/start/prerequisites/#linux).
+
+On Arch-based distributions, `packaging/arch/update.sh` builds a package from your
+checkout and installs it with pacman, with a launcher entry and icon. Run it again after
+pulling to update. Each commit installs as an upgrade.
+
+### Project layout
 
 ```
-crates/sp404-proto     protocol without I/O: framing, file API, parameters, pads, patterns
-crates/sp404-formats   SMP samples, PADCONF.BIN, patterns, MIDI export, audio import
-crates/sp404-device    USB serial connection (0582:02E7, 921600 baud)
+crates/sp404-proto     the protocol, without I/O: framing, file API, parameters, pads
+crates/sp404-formats   SMP samples, PADCONF.BIN, patterns and chains, MIDI, audio import
+crates/sp404-device    the USB serial connection (0582:02E7)
 crates/sp404-dsp       tempo and key detection
 crates/sp404-cli       the `sp404` command-line tool
-app/                   desktop app: Vue frontend, Tauri backend in app/src-tauri
+app/                   the desktop app: Vue in app/src, the Tauri backend in app/src-tauri
 packaging/             Arch and AUR packages, launcher entry, udev rule
-scripts/release.sh     prepares a release (see docs/releasing.md)
-docs/re/               protocol and file-format specification
+docs/re/               the protocol and file-format specification
 docs/parity.md         feature checklist against the official app
-tools/                 Windows capture and analysis scripts used for reverse engineering
+tools/                 capture and analysis scripts used for reverse engineering
 ```
+
+Releases are made with `scripts/release.sh`; see [docs/releasing.md](docs/releasing.md).
 
 ## How it was made
 
 The protocol was reverse-engineered by recording the USB traffic between the official app
-and the device, and by studying the app's behaviour. Everything learned is written up as
-a specification in [docs/re/](docs/re/). The Rust code is written from that specification.
+and the unit, and by studying the app's behaviour. Everything learned is written up as a
+specification in [docs/re/](docs/re/), and the Rust code is written from that
+specification. Where the official app couldn't show the way, for patterns written by
+another program, chains and pitched notes, the unit itself was tested and the results
+written down there too.
 
-The project follows a clean-room process: no Roland code, firmware or assets are included.
-Please read [docs/clean-room.md](docs/clean-room.md) before contributing.
+The project follows a clean-room process: no Roland code, firmware or assets are
+included. Please read [docs/clean-room.md](docs/clean-room.md) before contributing.
 
-**It is a vibe coded project.** An AI assistant wrote most of the code, working from those
-specifications, and the results were tried on a real SP-404MKII: the command-line tool and
-the app have both driven the device, and `docs/re/` records what the hardware actually
-answered.
+**It is a vibe coded project.** An AI assistant wrote most of the code from those
+specifications, and the results were tried on a real SP-404MKII. `docs/re/` records what
+the hardware actually answered.
 
-The specifications are the part worth keeping. If you would rather not run code written
-that way, [docs/re/](docs/re/) describes the transport, the commands, the parameters and
-the file formats in enough detail to write your own client by hand. Reading what is here
-and reimplementing it yourself is a perfectly good use of this repository, and you are
-welcome to it.
+The specifications are the part worth keeping. If you'd rather not run code written that
+way, [docs/re/](docs/re/) describes the transport, the commands, the parameters and the
+file formats in enough detail to write your own client by hand. Reading it and
+reimplementing it yourself is a perfectly good use of this repository.
 
 ## Roadmap
 
-- **Closing the gaps with the official app:** waveform zoom, the chop helpers (Auto
-  Assign, Create Chop Points, Snap to Grid), Emphasis, the Info Mode views, pattern import,
-  and dragging pads out to the file manager.
-- **Remaining protocol gaps:**
-  - Partial project imports (a single bank of samples or patterns)
-  - The device message carrying the BPM detect range
-  - The firmware check and the names of the working modes
-- **Windows testing** of the app itself.
-- **Plugin build** (VST3/CLAP/LV2), later.
+- **1.0**, one release with everything above.
+- **Closing the last gaps with the official app:**
+  - the chop helpers (Auto Assign, Create Chop Points, Snap to Grid);
+  - Emphasis;
+  - the Info Mode views;
+  - importing a MIDI file or pattern file as a pattern (the file format work is done, the
+    app doesn't offer it yet);
+  - dragging pads out to the file manager;
+  - the official app's own display settings.
+- **Protocol gaps:** partial project imports (one bank of samples or patterns), the
+  message carrying the BPM detect range, and the firmware check.
+- **A plugin build** (VST3/CLAP/LV2), later.
 
 ## Credits
 
-The Faceplate app icon is original SP-404-inspired artwork contributed by
-[diamond-one](https://github.com/diamond-one), under the project's GPL-3.0-or-later
-license. Editable SVG sources and export details are in
-[app/src-tauri/icons/](app/src-tauri/icons/README.md).
+- The Faceplate app icon is original SP-404-inspired artwork by
+  [diamond-one](https://github.com/diamond-one), under the project's GPL-3.0-or-later
+  license. Its sources are in [app/src-tauri/icons/](app/src-tauri/icons/README.md).
+- Resampling a pad as it sounds was spl33t's idea
+  ([#11](https://github.com/TuscanPL/SparkyMK2/pull/11)).
+- The Windows serial port handling follows notes from Jeremy in
+  [#13](https://github.com/TuscanPL/SparkyMK2/issues/13).
+- Thanks to everyone who tested on their own unit and reported what they found,
+  especially on Windows and macOS.
 
 ## License
 
