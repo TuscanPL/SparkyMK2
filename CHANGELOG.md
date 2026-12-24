@@ -5,6 +5,11 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Changed
+
+- Swapping two banks in Settings now swaps their tempo and volume too, so a kit keeps the
+  tempo it was made at. Before, both stayed with the bank letter.
+
 ## [0.7.3] - 2026-10-04
 
 ### Fixed

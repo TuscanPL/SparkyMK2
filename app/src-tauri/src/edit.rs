@@ -238,13 +238,15 @@ pub async fn set_bpm_on_pads(
     .await
 }
 
-/// Swap the samples of two whole banks, pad by pad: A1 with D1, A2 with D2 and so on.
-/// Bank tempo and volume stay with their bank, and patterns are not touched.
+/// Swap two whole banks: the samples pad by pad (A1 with D1, A2 with D2 and so on), then
+/// the bank tempo and volume, so a kit keeps the tempo it was made at. Protection stays with
+/// the bank (both are unprotected anyway), and patterns are not touched. Returns the status
+/// with the new bank settings.
 #[tauri::command]
-pub async fn swap_banks(state: State<'_, AppState>, a: u16, b: u16) -> CmdResult<()> {
+pub async fn swap_banks(state: State<'_, AppState>, a: u16, b: u16) -> CmdResult<StatusDto> {
     with_device(&state, move |dev| {
         if a == b {
-            return Ok(());
+            return read_status(dev);
         }
         let settings = dev.project_settings(dev.current_project()?)?;
         for bank in [a, b] {
@@ -268,7 +270,20 @@ pub async fn swap_banks(state: State<'_, AppState>, a: u16, b: u16) -> CmdResult
                 (false, false) => {}
             }
         }
-        Ok(())
+        let (sa, sb) = (settings.bank(usize::from(a)), settings.bank(usize::from(b)));
+        // Bank letters were checked above, so both names are known parameters.
+        let bank_param = |kind: &str, bank: u16| {
+            params::bank_param(&format!("{kind}-{}", letter(bank))).unwrap()
+        };
+        for (bank, from) in [(a, &sb), (b, &sa)] {
+            let (tempo, _) = bank_param("bank-tempo", bank);
+            dev.set_param(tempo, Target::Global, i32::from(from.tempo))?;
+            let (volume, inverted) = bank_param("bank-volume", bank);
+            let level = i32::from(from.volume);
+            let stored = if inverted { 127 - level } else { level };
+            dev.set_param(volume, Target::Global, stored)?;
+        }
+        read_status(dev)
     })
     .await
 }

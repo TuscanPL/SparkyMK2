@@ -977,13 +977,13 @@ export async function copyBpm(from: number) {
   notify(`BPM set to ${bpm(value)} on ${set} pad${set === 1 ? "" : "s"}`, "info");
 }
 
-/** Swap the samples of two banks pad by pad; bank settings and patterns stay put. */
+/** Swap two banks pad by pad, with their tempo and volume; patterns stay put. */
 export async function swapBanks(a: number, b: number) {
   if (a === b) return;
   const [la, lb] = [BANK_LETTERS[a], BANK_LETTERS[b]];
   const ok = await confirmAction(
     `Swap bank ${la} with bank ${lb}?`,
-    `${la}1 trades places with ${lb}1, ${la}2 with ${lb}2, and so on. Bank tempo and volume stay with their bank, and patterns keep playing the same pad numbers, so they will play the swapped sounds.`,
+    `${la}1 trades places with ${lb}1, ${la}2 with ${lb}2, and so on. Bank tempo and volume go with them. Patterns keep playing the same pad numbers, so they will play the swapped sounds.`,
     "Swap",
   );
   if (!ok) return;
@@ -992,15 +992,13 @@ export async function swapBanks(a: number, b: number) {
     store.working[b * 16 + i] = "Moving";
   }
   try {
-    const done = await edit(async () => {
-      await api.swapBanks(a, b);
-      return true;
-    });
+    const status = await edit(() => api.swapBanks(a, b));
+    if (status) store.status = status;
     // Reload even after a failure: a swap stopped halfway has still moved some pads.
     waveCache.clear();
     await loadPads();
     if (store.selectedPad !== null) await selectPad(store.selectedPad);
-    if (done) notify(`Banks ${la} and ${lb} swapped`, "info");
+    if (status) notify(`Banks ${la} and ${lb} swapped`, "info");
   } finally {
     for (let i = 0; i < 16; i++) {
       delete store.working[a * 16 + i];
