@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import Icon from "./Icon.vue";
 import { padLabel } from "../format";
+import { THEME_CHANGED } from "../theme";
 import {
   PPQ,
   addNotes,
@@ -499,12 +500,17 @@ function reveal(tick: number) {
 
 // ---- Drawing ----
 
-type Colors = Record<"line" | "lineStrong" | "faint" | "muted" | "accent" | "teal" | "text" | "mono" | "panel", string>;
+type Colors = Record<
+  "wellDeep" | "line" | "lineStrong" | "faint" | "muted" | "accent" | "onAccent" | "teal" | "text" | "mono" | "panel",
+  string
+>;
 
 function readColors(): Colors {
   const style = getComputedStyle(document.documentElement);
   const v = (name: string) => style.getPropertyValue(name).trim();
   return {
+    wellDeep: v("--well-deep"),
+    onAccent: v("--on-accent"),
     line: v("--line"),
     lineStrong: v("--line-strong"),
     faint: v("--faint"),
@@ -532,6 +538,14 @@ function schedule() {
 
 function alpha(velocity: number) {
   return 0.3 + (velocity / 127) * 0.7;
+}
+
+/** Fill a rectangle with a theme colour at some opacity, so shades follow the theme. */
+function shade(ctx: CanvasRenderingContext2D, color: string, opacity: number, x: number, y: number, w: number, h: number) {
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
 }
 
 /** When the sample runs out after each note of a Legato pad: a note that comes while the
@@ -594,23 +608,23 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   const rowCount = rows.value.length;
   const rowIx = new Map(rows.value.map((p, i) => [p, i]));
 
-  ctx.fillStyle = "#0d0e11";
+  ctx.fillStyle = c.wellDeep;
   ctx.fillRect(0, 0, w, h);
   // Row stripes, and the lit rows of pads sounding.
   for (let r = 0; r < rowCount; r++) {
     if (keys.value ? !inScale.value.has(rows.value[r]) || (allKeys.value && isBlack(rows.value[r])) : r % 2) {
-      ctx.fillStyle = keys.value ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.02)";
-      ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value);
+      // Black dims in any theme, light or dark.
+      if (keys.value) shade(ctx, "#000", 0.35, 0, RULER + r * rowH.value, w, rowH.value);
+      else shade(ctx, c.text, 0.02, 0, RULER + r * rowH.value, w, rowH.value);
     } else if (keys.value) {
-      ctx.fillStyle = rows.value[r] === 0 ? "rgba(69,212,184,0.10)" : "rgba(255,255,255,0.03)";
-      ctx.fillRect(0, RULER + r * rowH.value, w, rowH.value - 1);
+      if (rows.value[r] === 0) shade(ctx, c.teal, 0.1, 0, RULER + r * rowH.value, w, rowH.value - 1);
+      else shade(ctx, c.text, 0.03, 0, RULER + r * rowH.value, w, rowH.value - 1);
     }
   }
   // Past the end of the pattern.
   const endX = xOf(len);
   if (endX < w) {
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.fillRect(endX, 0, w - endX, h);
+    shade(ctx, "#000", 0.45, endX, 0, w - endX, h);
   }
 
   // Grid lines: steps, beats, bars.
@@ -627,7 +641,11 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   const stepPx = props.grid * ppt;
   if (props.mode !== "grid" && stepPx >= 6) {
     for (let t = Math.ceil(t0 / props.grid) * props.grid; t <= Math.min(t1, len); t += props.grid) {
-      if (t % PPQ) lineAt(t, "rgba(255,255,255,0.035)", RULER);
+      if (t % PPQ) {
+        ctx.globalAlpha = 0.035;
+        lineAt(t, c.text, RULER);
+        ctx.globalAlpha = 1;
+      }
     }
   }
   if (PPQ * ppt >= 4) {
@@ -657,7 +675,8 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
           ctx.fillStyle = sel.has(n.id) ? c.accent : c.teal;
         } else {
           // Every other beat a shade lighter, so the steps are easy to count.
-          ctx.fillStyle = Math.floor((s * props.grid) / PPQ) % 2 ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.085)";
+          ctx.fillStyle = c.text;
+          ctx.globalAlpha = Math.floor((s * props.grid) / PPQ) % 2 ? 0.05 : 0.085;
         }
         ctx.fillRect(x + gap / 2, y, Math.max(1, cw), rowH.value - 6);
         ctx.globalAlpha = 1;
@@ -677,15 +696,15 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
       ctx.fillStyle = on ? c.accent : c.teal;
       ctx.fillRect(x, y, nw, rowH.value - 6);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = on ? "#1b1405" : "rgba(13,14,17,0.55)";
-      ctx.fillRect(x, y, Math.min(2, nw), rowH.value - 6);
+      // A dark notch marks where the note starts.
+      shade(ctx, on ? c.onAccent : c.wellDeep, on ? 1 : 0.55, x, y, Math.min(2, nw), rowH.value - 6);
       if (on) {
         ctx.strokeStyle = c.accent;
         ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, rowH.value - 7);
       }
       const semis = semitones(n.pitch);
       if (!keys.value && semis && nw >= 24) {
-        ctx.fillStyle = "#0d0e11";
+        ctx.fillStyle = c.wellDeep;
         ctx.font = `10px ${c.mono}`;
         ctx.textBaseline = "middle";
         ctx.fillText(signed(semis), x + 4, y + (rowH.value - 6) / 2 + 0.5);
@@ -695,8 +714,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
 
   // Velocity lane.
   const vt = velTop.value;
-  ctx.fillStyle = "rgba(255,255,255,0.025)";
-  ctx.fillRect(0, vt, w, VEL);
+  shade(ctx, c.text, 0.025, 0, vt, w, VEL);
   ctx.fillStyle = c.line;
   ctx.fillRect(0, vt - 0.5, w, 1);
   ctx.fillRect(0, vt + VEL / 2, w, 1);
@@ -736,18 +754,15 @@ function drawLayer(ctx: CanvasRenderingContext2D, w: number, h: number, c: Color
   if (drag?.kind === "marquee") {
     const x = Math.min(drag.x0, drag.x1);
     const y = Math.min(drag.y0, drag.y1);
-    ctx.fillStyle = "rgba(255,173,51,0.08)";
+    shade(ctx, c.accent, 0.08, x, y, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
     ctx.strokeStyle = c.accent;
-    ctx.fillRect(x, y, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
     ctx.strokeRect(x + 0.5, y + 0.5, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
   }
 
   // Where the zoomed view sits in the whole pattern.
   if (zoomed.value) {
-    ctx.fillStyle = "rgba(231,232,236,0.12)";
-    ctx.fillRect(0, h - 4, w, 4);
-    ctx.fillStyle = "rgba(231,232,236,0.6)";
-    ctx.fillRect((t0 / len) * w, h - 4, Math.max(4, ((t1 - t0) / len) * w), 4);
+    shade(ctx, c.text, 0.12, 0, h - 4, w, 4);
+    shade(ctx, c.text, 0.6, (t0 / len) * w, h - 4, Math.max(4, ((t1 - t0) / len) * w), 4);
   }
 }
 
@@ -823,9 +838,12 @@ onMounted(() => {
   width.value = Math.max(1, wrap.value?.clientWidth ?? 1);
   draw();
 });
+// A new theme changes the colours the layer was drawn in.
+onMounted(() => window.addEventListener(THEME_CHANGED, schedule));
 onBeforeUnmount(() => {
   observer?.disconnect();
   cancelAnimationFrame(frame);
+  window.removeEventListener(THEME_CHANGED, schedule);
 });
 watch(
   () => [props.doc, props.mode, props.grid, props.selection, props.velocity, props.ring, props.active, props.scale, height.value],
@@ -903,7 +921,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
-  background: #0d0e11;
+  background: var(--well-deep);
 }
 
 .roll.fill {
@@ -934,7 +952,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 }
 
 .row-label:nth-child(odd) {
-  background: rgba(255, 255, 255, 0.02);
+  background: color-mix(in srgb, var(--text) 2%, transparent);
 }
 
 .row-label:hover {
@@ -954,6 +972,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
   background: var(--teal-soft);
 }
 
+/* The keys keep a real keyboard's black and white in every theme. */
 .key {
   display: flex;
   align-items: center;
@@ -996,7 +1015,7 @@ const sampleName = (row: number) => store.pads[row]?.name ?? "";
 
 .key.lit {
   background: var(--teal);
-  color: #0d0e11;
+  color: var(--well-deep);
 }
 
 .pad {

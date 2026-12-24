@@ -789,7 +789,7 @@ button.icon {
 
 button.on:not(.segmented button) {
   color: var(--teal);
-  border-color: rgba(69, 212, 184, 0.45);
+  border-color: var(--teal-line);
   background: var(--teal-soft);
 }
 
