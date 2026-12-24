@@ -28,6 +28,7 @@ and a file browser for the unit's storage and SD card.
 - [Building from source](#building-from-source)
 - [How it was made](#how-it-was-made)
 - [Roadmap](#roadmap)
+- [A note on SP Architect](#a-note-on-sp-architect)
 - [Credits](#credits) and [License](#license)
 
 ## Status
@@ -341,6 +342,20 @@ reimplementing it yourself is a perfectly good use of this repository.
 - **Protocol gaps:** partial project imports (one bank of samples or patterns), the
   message carrying the BPM detect range, and the firmware check.
 - **A plugin build** (VST3/CLAP/LV2), later.
+
+## A note on SP Architect
+
+SP Architect is a closed-source librarian for a whole range of Roland samplers: the
+SP-303, SP-404, SP-404SX/A, SP-404MKII and SP-555. Its About screen credits SparkyMK2 for
+"documentation only, no code used". Its SP-404MKII USB link, though, is a translation of
+SparkyMK2's own source code. Its list of file operations matches ours name for name and
+in the same order, and it uses a dozen other names that exist only in our code, never in
+our documentation.
+
+SparkyMK2 is GPL-3.0, so a program built on its code has to share its source too. We're
+glad our work helps other SP owners, and we'd be just as glad to see SP Architect open
+its source, or rewrite that part from the specification in [docs/re/](docs/re/), which
+is free for anyone to use.
 
 ## Credits
 
