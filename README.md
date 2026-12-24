@@ -35,9 +35,9 @@ and a file browser for the unit's storage and SD card.
 **Usable day to day.** Tested against an SP-404MKII on firmware **5.52**. Linux is the
 main platform. Testers have used it on Windows and on an Apple Silicon Mac.
 
-The latest release is **0.7.3**. The pattern editor, piano roll, chains, bank library,
-resampling and audio monitoring described below are on `main` and arrive together in
-**1.0**. Until then, build from source to try them.
+The latest release is **[1.0.0](https://github.com/TuscanPL/SparkyMK2/releases/latest)**,
+with everything described below. What changed in each release is in
+[CHANGELOG.md](CHANGELOG.md).
 
 How each feature compares with the official app is tracked in
 [docs/parity.md](docs/parity.md).
@@ -330,7 +330,6 @@ reimplementing it yourself is a perfectly good use of this repository.
 
 ## Roadmap
 
-- **1.0**, one release with everything above.
 - **Closing the last gaps with the official app:**
   - the chop helpers (Auto Assign, Create Chop Points, Snap to Grid);
   - Emphasis;

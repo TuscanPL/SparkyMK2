@@ -5,39 +5,84 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+SparkyMK2 1.0 is one big update: a pattern editor, pattern chains and a bank library,
+along with everything since 0.7.3.
+
+### Added
+
+- **A pattern editor** in the Patterns tab. Edit a pattern or start a new one, on a step
+  grid or a piano roll where notes are moved, stretched and selected freely. Set bars,
+  time signature, snap and the velocity of new notes; undo and redo; F fills the window.
+  Save writes the pattern to the unit, which switches to another project and back to load
+  it, keeping edits made on the unit that weren't saved.
+- **Playback on the unit while editing**, over USB MIDI. Stop cuts off samples that are
+  still ringing, and returns the playhead to where play started. Gate-off pads show how
+  long they ring past their notes.
+- **A piano roll by pitch**: put one pad's sample on a keyboard and write melodies and
+  chords with it, kept to a scale if you like, with Mono, Legato and Poly voices. The
+  SP-404MKII can't play pitches sent over USB, so pitched notes are played on the
+  computer while editing; the saved pattern plays on the unit as written.
+- **Pattern chains**, which the official app doesn't have: up to 16 patterns in order,
+  with repeats, played and saved to one of the project's 16 chains, or deleted.
+- **A bank library.** Save a bank (samples, pad settings, chop points, tempo, volume and
+  its 16 patterns) from Samples → Import & export → Bank X to library…, and load it into
+  any bank of the current project from the new Library tab. Loading replaces the whole
+  bank; pattern notes move with it, and notes that played other banks' pads are left out.
+  Banks are shared as one .zip file (Export as .zip… and Import .zip…).
+- **Resample…** plays a pad on the unit and records what it sends over USB audio, so the
+  WAV is the pad as heard, with pitch, stretch, envelope and effects. Nothing in the
+  project is written. The idea came from spl33t ([#11]).
+- **Choose where sounds play** on the computer (Settings → Play sounds on), and turn on
+  **Monitor** in the top bar to hear the SP-404MKII through the computer over USB.
+- **Waveform zoom** (mouse wheel, Shift to pan, −/+/Fit) and Attack and Release handles on
+  the waveform ([#8]).
+- **Use for…** gives a pad's BPM to its whole bank or the whole project, and Settings →
+  Banks can swap two banks ([#8]).
+- The playhead follows the pad on the unit, also when it was hit on the unit, at the speed
+  its BPM Sync or Time Stretch gives; Preview turns into Stop while the pad sounds ([#8]).
+- Hover tooltips on controls that aren't obvious ([#8]).
+- Play a pad when you click it: a setting in Settings > App, off by default. With it on,
+  clicking a pad on the Samples tab plays it on the SP-404MKII as Preview does, and
+  clicking it again plays it from the start.
+- Custom colours: a `theme.css` in the app's config folder is laid over the built-in
+  colours, and changes to it show at once, without a restart. On Omarchy,
+  `packaging/omarchy/install.sh` makes the app follow the desktop theme. See
+  [docs/themes.md](docs/themes.md).
+- Downloads for 64-bit ARM Linux (Raspberry Pi 4/5): .deb, .rpm and AppImage ([#15]).
+
 ### Changed
 
+- Chromatic Mode reads Mono, Legato and Poly, as on the unit ([#8]).
 - Swapping two banks in Settings now swaps their tempo and volume too, so a kit keeps the
   tempo it was made at. Before, both stayed with the bank letter.
+- Samples → Import & export exports a bank to the bank library instead of as WAV files;
+  the whole project still exports as WAV.
+- On Windows the serial port uses overlapped I/O, so listings and transfers are much
+  faster. Adapted from Jeremy Murray-Wakefield's sp404-drive ([#13]).
+- The port closes 3 seconds after the last message, so the unit's session ends first;
+  closing during quick pad hits could freeze the unit ([#13]).
+
 ### Fixed
 
+- Stop on a Gate-off pad really stops it; before, the pad played on ([#8]).
+- Tempo and volume being typed in Settings were reset by the status refresh ([#8]).
+- Previews in the Import & Export browser could be silent on Windows, where the
+  SP-404MKII is often the default output ([#8]).
+- The playhead sat too far right by the pad's Start; it now follows the frame the unit
+  reports, in Reverse and ping-pong too.
+- A blank or grey window in the Linux AppImage on Wayland and with DMA-BUF renderers.
+- The webview's own right-click menu no longer opens in the app ([#8]).
 - On the Samples tab, Space plays and stops the selected pad wherever the focus is. Before,
   it only did so after Preview had been clicked, and otherwise pressed whichever button had
   the focus (Truncate, Delete, zoom). Text fields, the sound browser and dialogs keep Space
   for themselves.
-### Added
-
-- Play a pad when you click it: a setting in Settings > App, off by default. With it on,
-  clicking a pad on the Samples tab plays it on the SP-404MKII as Preview does, and
-  clicking it again plays it from the start.
-
-### Fixed
-
 - The Preview button keeps its width when it turns into Stop, so the pad header no longer
   shifts while a pad plays.
-### Fixed
-
 - In a window narrower than 1024 pixels, as tiling window managers often make it, the
   right side of the app was cut off. The window can now be as small as 640 × 480: the top
   bar drops its least needed parts and then wraps, the Samples and Patterns tabs give the
   pads less room, buttons wrap, and the Screens tab puts its image settings below the
   canvas.
-### Added
-
-- Custom colours: a `theme.css` in the app's config folder is laid over the built-in
-  colours, and changes to it show at once, without a restart. On Omarchy,
-  `packaging/omarchy/install.sh` makes the app follow the desktop theme. See
-  [docs/themes.md](docs/themes.md).
 
 ## [0.7.3] - 2026-10-04
 
@@ -174,6 +219,10 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 [#5]: https://github.com/TuscanPL/SparkyMK2/issues/5
 [#6]: https://github.com/TuscanPL/SparkyMK2/issues/6
 [#7]: https://github.com/TuscanPL/SparkyMK2/issues/7
+[#8]: https://github.com/TuscanPL/SparkyMK2/issues/8
+[#11]: https://github.com/TuscanPL/SparkyMK2/pull/11
+[#13]: https://github.com/TuscanPL/SparkyMK2/issues/13
+[#15]: https://github.com/TuscanPL/SparkyMK2/issues/15
 
 ## [0.5.0] - 2026-09-21
 
