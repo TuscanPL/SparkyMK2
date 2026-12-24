@@ -5,6 +5,8 @@ Notable changes to SparkyMK2. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
 SparkyMK2 1.0 is one big update: a pattern editor, pattern chains and a bank library,
 along with everything since 0.7.3.
 
