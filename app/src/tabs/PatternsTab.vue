@@ -243,7 +243,8 @@ function discardNew(slot: number) {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  /* The pattern list takes up to 45% of a narrow window, so the editor keeps room. */
+  grid-template-columns: minmax(240px, min(380px, 45%)) minmax(0, 1fr);
   gap: 14px;
 }
 

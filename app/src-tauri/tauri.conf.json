@@ -15,8 +15,8 @@
         "title": "SparkyMK2",
         "width": 1280,
         "height": 820,
-        "minWidth": 1024,
-        "minHeight": 680
+        "minWidth": 640,
+        "minHeight": 480
       }
     ],
     "security": {
